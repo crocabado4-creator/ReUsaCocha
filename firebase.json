@@ -1,0 +1,25 @@
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "reusa-cocha",
+          "appId": "1:1077156086859:android:12b23ccd715053570d39ce",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "reusa-cocha",
+          "configurations": {
+            "android": "1:1077156086859:android:12b23ccd715053570d39ce",
+            "web": "1:1077156086859:web:c460e661d4353f040d39ce"
+          }
+        }
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1077156086859",
+    "project_id": "reusa-cocha",
+    "storage_bucket": "reusa-cocha.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1077156086859:android:12b23ccd715053570d39ce",
+        "android_client_info": {
+          "package_name": "com.example.reusa_cocha"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCTSckPFYkG9XlImN23fe_zAPvh3TVvAAU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

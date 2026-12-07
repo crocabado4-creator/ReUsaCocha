@@ -1,0 +1,61 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function textoValido(valor, maximo) {
+      return valor is string && valor.size() > 0 && valor.size() <= maximo;
+    }
+
+    function esPropietario(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function esModerador() {
+      return request.auth != null && request.auth.token.get('moderator', false) == true;
+    }
+
+    function fotoValida(valor) {
+      // 23 caracteres de prefijo y hasta 204800 caracteres de Base64 (150 KiB).
+      return valor is string
+        && valor.size() <= 204823
+        && (valor.size() - 23) % 4 == 0
+        && valor.matches('data:image/jpeg;base64,/9j/[A-Za-z0-9+/]*={0,2}');
+    }
+
+    match /listings/{id} {
+      allow get: if resource.data.estado == 'approved'
+        || esPropietario(resource.data.propietarioUid) || esModerador();
+      allow list: if resource.data.estado == 'approved' || esModerador();
+
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly([
+          'titulo', 'descripcion', 'imagenURL', 'propietarioUid', 'estado'
+        ])
+        && request.resource.data.propietarioUid == request.auth.uid
+        && request.resource.data.estado == 'pending'
+        && textoValido(request.resource.data.titulo, 100)
+        && textoValido(request.resource.data.descripcion, 1000)
+        && fotoValida(request.resource.data.imagenURL)
+        && !exists(/databases/$(database)/documents/revisionesPropiedad/$(id))
+        && existsAfter(/databases/$(database)/documents/revisionesPropiedad/$(id));
+
+      allow update: if esModerador()
+        && resource.data.estado == 'pending'
+        && request.resource.data.estado == 'approved'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado'])
+        && exists(/databases/$(database)/documents/revisionesPropiedad/$(id));
+    }
+
+    match /revisionesPropiedad/{id} {
+      allow get: if esPropietario(resource.data.propietarioUid) || esModerador();
+      allow list: if esModerador();
+
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['comprobante', 'propietarioUid'])
+        && request.resource.data.propietarioUid == request.auth.uid
+        && textoValido(request.resource.data.comprobante, 1000)
+        && !exists(/databases/$(database)/documents/listings/$(id))
+        && getAfter(/databases/$(database)/documents/listings/$(id)).data.propietarioUid
+          == request.auth.uid;
+    }
+  }
+}
