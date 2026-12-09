@@ -1,6 +1,6 @@
 # ReUsa Cocha
 
-Marketplace para comprar y vender equipos electrónicos usados en Cochabamba. Los anuncios solo llegan al catálogo después de que un moderador revisa la evidencia de propiedad.
+Marketplace para comprar y vender equipos electrónicos usados en Cochabamba. Los anuncios solo llegan al catálogo después de que un superUsuario revisa la evidencia de propiedad.
 
 ## Equipo y responsabilidades
 
@@ -15,58 +15,54 @@ Tablero Trello: [ReUsa Cocha — MVP](https://trello.com/invite/b/6b1067a2c98358
 
 - Registro, inicio y cierre de sesión con Firebase Authentication. Publicar, solicitar compras y reportar anuncios requiere una cuenta.
 - Catálogo Firestore en vivo, búsqueda, filtros por categoría y rangos de precio, detalle, foto y ubicación aproximada en Cochabamba (Centro, Cala Cala o Tiquipaya).
-- Publicación con categoría, precio, condición, descripción, foto y referencia del comprobante privado. Cada anuncio y su evidencia se guardan juntos en Firestore como `pending`.
-- Panel para moderadores (`moderator: true` en el custom claim) que permite consultar el comprobante privado y aprobar el anuncio. El catálogo solo muestra anuncios aprobados.
+- Publicación con categoría, precio, condición, descripción, foto y evidencia privada de propiedad. Cada anuncio y su evidencia se guardan juntos en Firestore como `pending`.
+- Panel de revisión para el rol `superUsuario`. Permite ver la evidencia, aprobar, pedir correcciones o rechazar. El vendedor consulta el motivo privado y puede editar y reenviar los anuncios con corrección solicitada. El catálogo solo muestra anuncios aprobados.
 - Solicitudes de compra que el vendedor puede aceptar o rechazar; el vendedor puede marcar el equipo vendido al concretar la entrega. Los usuarios pueden reportar anuncios.
 - Caché local: SQLite en Android y almacenamiento local del navegador en Flutter Web; Firestore es el origen compartido entre dispositivos.
 - Mapa OpenStreetMap con atribución visible.
-- Carga de fotos a Cloudinary cuando se configura un preset unsigned; nunca se incluye la API secret en Flutter. Sin configuración se usa una imagen JPEG comprimida en Firestore para desarrollo.
+- Firestore almacena las fotos nuevas como JPEG de hasta 150 KiB por imagen. La foto pública va en `listings/{id}.imagenURL`. El comprobante, la serie, el IMEI y el motivo privado van en `revisionesPropiedad/{id}`.
 
 ## Tecnologías
 
-Flutter y Dart; `go_router`; Firebase Authentication; Cloud Firestore; SQLite (`sqflite`) en Android; `shared_preferences` en Web; `flutter_map` y OpenStreetMap; Cloudinary Upload API.
+Flutter y Dart; `go_router`; Firebase Authentication; Cloud Firestore; SQLite (`sqflite`) en Android; `shared_preferences` en Web; `flutter_map` y OpenStreetMap.
 
-La estructura separa la interfaz (páginas/widgets), el acceso de datos (`lib/data/listing_repository.dart`) y servicios externos (`lib/services`). La navegación tiene cuatro destinos principales: catálogo, mapa, publicar y cuenta, además de las vistas de detalle y moderación.
+La estructura separa la interfaz (páginas/widgets), el acceso de datos (`lib/data/listing_repository.dart`). La navegación tiene cuatro destinos principales: catálogo, mapa, publicar y cuenta, además de las vistas de detalle y moderación.
 
-## Preparar Firebase y Cloudinary
+## Preparar Firebase y asignar el rol
 
-1. Instala Flutter estable, Android Studio/Android SDK y JDK 21. El wrapper del proyecto usa Gradle 8.14. Para Web, instala Chrome.
-2. En Firebase Authentication, habilita Correo/contraseña. La autenticación anónima ya no se usa para publicar.
-3. Despliega las reglas actualizadas de Firestore antes de probar escrituras:
+1. Abre el proyecto `reusa-cocha` en Firebase Console y comprueba que usa el plan Spark. En **Authentication → Sign-in method**, habilita **Correo electrónico/contraseña**.
+2. Verifica que exista la base `(default)` en **Firestore Database**. Si falta, créala. Firestore crea las colecciones operativas con la primera escritura.
+3. Revisa `firestore.rules` y ejecuta `firebase deploy --only firestore:rules --project reusa-cocha` desde la carpeta del proyecto. En **Firestore Database → Reglas**, comprueba que las reglas publicadas coincidan.
+4. En **Authentication → Users**, busca la cuenta revisora y copia su UID.
+5. En **Firestore Database → Datos**, abre o crea la colección `roles`. Usa el UID como ID del documento y agrega el campo `role` de tipo cadena con valor `superUsuario`.
+6. Inicia sesión con esa cuenta y abre **Cuenta → Panel de revisión**. Con una cuenta vendedora, verifica que el botón quede oculto y que la ruta `/#/revision` muestre el mensaje de acceso restringido.
 
-   ```powershell
-   firebase deploy --only firestore:rules --project reusa-cocha
-   ```
+## Ejecutar y comprobar
 
-4. Para moderación, asigna el custom claim `moderator: true` a una cuenta desde un entorno administrativo confiable. No lo asignes desde la app.
-5. Para subir fotos a Cloudinary, crea un preset unsigned con restricciones de formato/tamaño y configura el nombre de nube y el preset al ejecutar. El preset es público; no agregues una API secret a la app:
-
-   ```powershell
-   flutter run --dart-define=CLOUDINARY_CLOUD_NAME=tu_nube --dart-define=CLOUDINARY_UPLOAD_PRESET=tu_preset
-   ```
-
-   Sin esos valores, la aplicación conserva la opción de imagen JPEG dentro del documento Firestore (máximo 150 KiB).
-
-## Ejecutar
-
-Desde la carpeta que contiene `pubspec.yaml`:
+Desde la carpeta del proyecto:
 
 ```powershell
 flutter pub get
+flutter doctor -v
 flutter devices
-flutter run
-```
-
-Para Chrome:
-
-```powershell
 flutter run -d chrome
+flutter run -d emulator-5554
 ```
 
-Para compilar una APK de prueba:
+Usa el ID Android que indique `flutter devices`. Si Flutter muestra Java 25, configura JDK 21 con `flutter config --jdk-dir="C:/ruta/al/jdk-21"` y confirma la ruta en `flutter doctor -v`. El wrapper usa Gradle 8.14.
 
 ```powershell
-flutter build apk --debug
+flutter analyze
+flutter test
+flutter build web
+firebase emulators:exec --only auth,firestore --project demo-reusa-cocha "node test/firestore_rules.mjs && node test/firestore_rules.mjs --reject"
+```
+
+Para probar las pantallas con datos locales, inicia `firebase emulators:start --only auth,firestore --project demo-reusa-cocha` en otra terminal. Luego ejecuta:
+
+```powershell
+flutter run -d chrome --dart-define=FIREBASE_EMULATORS=true
+flutter run -d emulator-5554 --dart-define=FIREBASE_EMULATORS=true --dart-define=FIREBASE_HOST=10.0.2.2
 ```
 
 ## Trello y evidencia de contribuciones

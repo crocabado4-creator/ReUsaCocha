@@ -2,59 +2,107 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function textoValido(valor, maximo) {
-      return valor is string && valor.size() > 0 && valor.size() <= maximo;
+      return valor is string && valor.size() <= maximo && valor.matches('(?s).*\\S.*');
     }
 
     function esPropietario(uid) {
       return request.auth != null && request.auth.uid == uid;
     }
 
-    function esModerador() {
-      return request.auth != null && request.auth.token.get('moderator', false) == true;
+    function esSuperUsuario() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/roles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.role
+          == 'superUsuario';
+    }
+
+    function anuncio(id) {
+      return /databases/$(database)/documents/listings/$(id);
+    }
+
+    function revision(id) {
+      return /databases/$(database)/documents/revisionesPropiedad/$(id);
     }
 
     function fotoValida(valor) {
-      // 23 caracteres de prefijo y hasta 204800 caracteres de Base64 (150 KiB).
-      return valor is string && (
-        (valor.size() <= 204823
-          && (valor.size() - 23) % 4 == 0
-          && valor.matches('data:image/jpeg;base64,/9j/[A-Za-z0-9+/]*={0,2}'))
-        || (valor.size() <= 2048 && valor.matches('https://res[.]cloudinary[.]com/.*'))
-      );
+      return valor is string && valor.size() <= 204823
+        && (valor.size() - 23) % 4 == 0
+        && valor.matches('data:image/jpeg;base64,/9j/[A-Za-z0-9+/]*(?:[A-Za-z0-9+/]|[A-Za-z0-9+/]=|[A-Za-z0-9+/]==)');
     }
 
-    match /listings/{id} {
-      allow get: if resource.data.estado == 'approved'
-        || esPropietario(resource.data.propietarioUid) || esModerador();
-      allow list: if resource.data.estado == 'approved'
-        || esPropietario(resource.data.propietarioUid) || esModerador();
+    function zonaValida(d) {
+      return (d.ubicacion == 'Centro' && d.latitud == -17.3935 && d.longitud == -66.1570)
+        || (d.ubicacion == 'Cala Cala' && d.latitud == -17.3678 && d.longitud == -66.1636)
+        || (d.ubicacion == 'Tiquipaya' && d.latitud == -17.3380 && d.longitud == -66.2158);
+    }
 
-      allow create: if request.auth != null
-        && request.resource.data.keys().hasOnly([
+    function datosAnuncio(d) {
+      return d.keys().hasOnly([
           'titulo', 'descripcion', 'imagenURL', 'categoria', 'precio', 'estadoEquipo',
           'ubicacion', 'latitud', 'longitud', 'propietarioUid', 'estado', 'creadoEn'
         ])
-        && request.resource.data.propietarioUid == request.auth.uid
-        && request.resource.data.estado == 'pending'
-        && textoValido(request.resource.data.titulo, 100)
-        && textoValido(request.resource.data.descripcion, 1000)
-        && fotoValida(request.resource.data.imagenURL)
-        && textoValido(request.resource.data.categoria, 40)
-        && request.resource.data.precio is int && request.resource.data.precio > 0
-        && textoValido(request.resource.data.estadoEquipo, 30)
-        && request.resource.data.ubicacion in ['Centro', 'Cala Cala', 'Tiquipaya']
-        && !exists(/databases/$(database)/documents/revisionesPropiedad/$(id))
-        && existsAfter(/databases/$(database)/documents/revisionesPropiedad/$(id));
+        && textoValido(d.titulo, 100)
+        && textoValido(d.descripcion, 1000)
+        && fotoValida(d.imagenURL)
+        && d.categoria in ['Celulares', 'Computadoras', 'Tablets', 'Audio', 'Otros']
+        && d.precio is int && d.precio > 0 && d.precio <= 9007199254740991
+        && d.estadoEquipo in ['Como nuevo', 'Bueno', 'Regular']
+        && zonaValida(d);
+    }
 
-      allow update: if esModerador()
+    function datosComprobante(d) {
+      return d.keys().hasOnly([
+          'propietarioUid', 'creadoEn', 'actualizadoEn', 'comprobante',
+          'fotoComprobante', 'serial', 'imei'
+        ])
+        && (d.comprobante == '' || textoValido(d.comprobante, 1000))
+        && (d.fotoComprobante == null || fotoValida(d.fotoComprobante))
+        && (d.comprobante != '' || d.fotoComprobante != null)
+        && (d.serial == '' || textoValido(d.serial, 100))
+        && (d.imei == '' || textoValido(d.imei, 30))
+        && d.actualizadoEn == request.time;
+    }
+
+    match /roles/{uid} {
+      allow get: if esPropietario(uid);
+    }
+
+    match /listings/{id} {
+      allow get, list: if resource.data.estado == 'approved'
+        || esPropietario(resource.data.propietarioUid) || esSuperUsuario();
+
+      allow create: if esPropietario(request.resource.data.propietarioUid)
+        && request.resource.data.estado == 'pending'
+        && request.resource.data.creadoEn == request.time
+        && datosAnuncio(request.resource.data)
+        && !exists(revision(id))
+        && getAfter(revision(id)).data.propietarioUid == request.auth.uid;
+
+      allow update: if esPropietario(resource.data.propietarioUid)
+        && resource.data.estado == 'correctionRequested'
+        && request.resource.data.estado == 'pending'
+        && request.resource.data.propietarioUid == resource.data.propietarioUid
+        && request.resource.data.creadoEn == resource.data.creadoEn
+        && datosAnuncio(request.resource.data)
+        && getAfter(revision(id)).data.actualizadoEn == request.time
+        && !('motivoRevision' in getAfter(revision(id)).data);
+
+      allow update: if esSuperUsuario()
         && resource.data.estado == 'pending'
-        && request.resource.data.estado in ['approved', 'rejected']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado'])
-        && exists(/databases/$(database)/documents/revisionesPropiedad/$(id));
-      allow update: if esModerador()
+        && exists(revision(id))
+        && (
+          request.resource.data.estado == 'approved'
+          || (request.resource.data.estado in ['correctionRequested', 'rejected']
+            && getAfter(revision(id)).data.actualizadoEn == request.time
+            && textoValido(getAfter(revision(id)).data.motivoRevision, 500))
+        );
+
+      allow update: if esSuperUsuario()
         && resource.data.estado == 'approved'
         && request.resource.data.estado == 'removed'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado']);
+
       allow update: if esPropietario(resource.data.propietarioUid)
         && resource.data.estado == 'approved'
         && request.resource.data.estado == 'sold'
@@ -62,20 +110,35 @@ service cloud.firestore {
     }
 
     match /revisionesPropiedad/{id} {
-      allow get: if esPropietario(resource.data.propietarioUid) || esModerador();
-      allow list: if esModerador();
+      allow get, list: if esPropietario(resource.data.propietarioUid) || esSuperUsuario();
 
-      allow create: if request.auth != null
-        && request.resource.data.keys().hasOnly(['comprobante', 'propietarioUid', 'creadoEn'])
-        && request.resource.data.propietarioUid == request.auth.uid
-        && textoValido(request.resource.data.comprobante, 1000)
-        && !exists(/databases/$(database)/documents/listings/$(id))
-        && getAfter(/databases/$(database)/documents/listings/$(id)).data.propietarioUid
-          == request.auth.uid;
+      allow create: if esPropietario(request.resource.data.propietarioUid)
+        && request.resource.data.creadoEn == request.time
+        && datosComprobante(request.resource.data)
+        && !exists(anuncio(id))
+        && getAfter(anuncio(id)).data.propietarioUid == request.auth.uid
+        && getAfter(anuncio(id)).data.estado == 'pending';
+
+      allow update: if esPropietario(resource.data.propietarioUid)
+        && request.resource.data.propietarioUid == resource.data.propietarioUid
+        && request.resource.data.creadoEn == resource.data.creadoEn
+        && datosComprobante(request.resource.data)
+        && get(anuncio(id)).data.estado == 'correctionRequested'
+        && getAfter(anuncio(id)).data.estado == 'pending';
+
+      allow update: if esSuperUsuario()
+        && get(anuncio(id)).data.estado == 'pending'
+        && getAfter(anuncio(id)).data.estado in ['correctionRequested', 'rejected']
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['motivoRevision', 'actualizadoEn'])
+        && textoValido(request.resource.data.motivoRevision, 500)
+        && request.resource.data.actualizadoEn == request.time;
     }
 
     match /solicitudesCompra/{id} {
       allow create: if request.auth != null
+        && request.resource.data.creadoEn == request.time
+        && textoValido(request.resource.data.listingId, 1500)
         && request.resource.data.keys().hasOnly(['listingId', 'compradorUid', 'vendedorUid', 'mensaje', 'estado', 'creadoEn'])
         && request.resource.data.compradorUid == request.auth.uid
         && request.resource.data.compradorUid != request.resource.data.vendedorUid
@@ -86,7 +149,7 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.propietarioUid
           == request.resource.data.vendedorUid;
       allow get, list: if request.auth != null && (resource.data.compradorUid == request.auth.uid
-        || resource.data.vendedorUid == request.auth.uid || esModerador());
+        || resource.data.vendedorUid == request.auth.uid || esSuperUsuario());
       allow update: if request.auth != null
         && resource.data.vendedorUid == request.auth.uid
         && resource.data.estado == 'pending'
@@ -96,13 +159,15 @@ service cloud.firestore {
 
     match /reportes/{id} {
       allow create: if request.auth != null
+        && request.resource.data.creadoEn == request.time
+        && textoValido(request.resource.data.listingId, 1500)
         && request.resource.data.keys().hasOnly(['listingId', 'reportanteUid', 'motivo', 'estado', 'creadoEn'])
         && request.resource.data.reportanteUid == request.auth.uid
         && request.resource.data.estado == 'pending'
         && textoValido(request.resource.data.motivo, 1000)
         && exists(/databases/$(database)/documents/listings/$(request.resource.data.listingId));
-      allow get, list: if esModerador();
-      allow update: if esModerador() && resource.data.estado == 'pending'
+      allow get, list: if esSuperUsuario();
+      allow update: if esSuperUsuario() && resource.data.estado == 'pending'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado'])
         && request.resource.data.estado == 'resolved';
     }

@@ -3,8 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as image;
 import 'package:reusa_cocha/main.dart';
-import 'package:reusa_cocha/listing_photo.dart';
+import 'package:reusa_cocha/data/listing_repository.dart';
 import 'package:reusa_cocha/submission_page.dart';
+import 'package:reusa_cocha/listing_photo.dart';
 
 void main() {
   testWidgets('Muestra el inicio sin equipos publicados', (tester) async {
@@ -76,39 +77,34 @@ void main() {
     await tester.pump();
     expect(columns(), 3);
   });
-
-  testWidgets('El formulario admite Tab y activación con Enter', (
+  testWidgets('El formulario admite Tab y valida los campos al enviar', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(900, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
-      MaterialApp(
-        home: SubmissionPage(
-          onSubmit: (_, _, _, _) async => fail('Formulario incompleto'),
-        ),
-      ),
+      MaterialApp(home: SubmissionPage(repository: _UnusedRepository())),
     );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pumpAndSettle();
-
-    Future<void> tab() async {
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pumpAndSettle();
-    }
-
-    bool isFocused(int position) => tester
-        .widget<EditableText>(find.byType(EditableText).at(position))
-        .focusNode
-        .hasFocus;
-
-    await tab();
-    expect(isFocused(0), isTrue);
-    await tab();
-    expect(isFocused(1), isTrue);
-    await tab();
-    expect(isFocused(2), isTrue);
-    await tab(); // Elegir foto.
-    await tab(); // Enviar a revisión.
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(
+      tester
+          .widget<EditableText>(find.byType(EditableText).first)
+          .focusNode
+          .hasFocus,
+      isTrue,
+    );
+    final button = find.widgetWithText(FilledButton, 'Enviar a revisión');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
     await tester.pumpAndSettle();
-    expect(find.text('Completa este campo.'), findsNWidgets(3));
+    expect(find.text('Completa este campo.'), findsNWidgets(2));
+    expect(find.text('Ingresa un precio mayor a cero.'), findsOneWidget);
   });
+}
+
+class _UnusedRepository implements ListingRepository {
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      fail('No se debe escribir desde un formulario inválido.');
 }

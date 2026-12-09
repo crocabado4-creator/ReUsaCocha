@@ -1,36 +1,23 @@
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'listing_photo.dart';
-import 'services/cloudinary_service.dart';
+import 'data/listing_repository.dart';
 
 class SubmissionPage extends StatefulWidget {
   const SubmissionPage({
     super.key,
-    required this.onSubmit,
-    this.onSubmitDetails,
+    required this.repository,
+    this.listingId,
+    this.listing = const {},
+    this.evidence = const {},
   });
 
-  final Future<void> Function(
-    String title,
-    String description,
-    String proof,
-    String photo,
-  )
-  onSubmit;
-  final Future<void> Function({
-    required String title,
-    required String description,
-    required String proof,
-    required String photo,
-    required String category,
-    required int price,
-    required String condition,
-    required String location,
-  })?
-  onSubmitDetails;
+  final ListingRepository repository;
+  final String? listingId;
+  final Map<String, dynamic> listing;
+  final Map<String, dynamic> evidence;
 
   @override
   State<SubmissionPage> createState() => _SubmissionPageState();
@@ -42,8 +29,11 @@ class _SubmissionPageState extends State<SubmissionPage> {
   final _description = TextEditingController();
   final _proof = TextEditingController();
   final _price = TextEditingController();
+  final _serial = TextEditingController();
+  final _imei = TextEditingController();
   final _picker = ImagePicker();
   Uint8List? _photo;
+  Uint8List? _proofPhoto;
   bool _busy = false;
   String? _error;
   String _category = 'Celulares';
@@ -51,15 +41,36 @@ class _SubmissionPageState extends State<SubmissionPage> {
   String _location = 'Centro';
 
   @override
+  void initState() {
+    super.initState();
+    final ad = widget.listing;
+    final proof = widget.evidence;
+    _title.text = ad['titulo'] as String? ?? '';
+    _description.text = ad['descripcion'] as String? ?? '';
+    _price.text = ad['precio']?.toString() ?? '';
+    _category = ad['categoria'] as String? ?? _category;
+    _condition = ad['estadoEquipo'] as String? ?? _condition;
+    _location = ad['ubicacion'] as String? ?? _location;
+    _photo = decodeListingPhoto(ad['imagenURL']);
+    _proof.text = proof['comprobante'] as String? ?? '';
+    _proofPhoto = decodeListingPhoto(proof['fotoComprobante']);
+    _serial.text = proof['serial'] as String? ?? '';
+    _imei.text = proof['imei'] as String? ?? '';
+  }
+
+  @override
   void dispose() {
     _title.dispose();
     _description.dispose();
     _proof.dispose();
     _price.dispose();
+    _serial.dispose();
+    _imei.dispose();
     super.dispose();
   }
 
-  Future<void> _pickPhoto() async {
+  Future<void> _pickPhoto({bool proof = false}) async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -73,7 +84,15 @@ class _SubmissionPageState extends State<SubmissionPage> {
       );
       if (file == null || !mounted) return;
       final jpeg = await compute(compressPhoto, await file.readAsBytes());
-      if (mounted) setState(() => _photo = jpeg);
+      if (mounted) {
+        setState(() {
+          if (proof) {
+            _proofPhoto = jpeg;
+          } else {
+            _photo = jpeg;
+          }
+        });
+      }
     } on Exception {
       if (mounted) setState(() => _error = 'No se pudo preparar la foto.');
     } finally {
@@ -82,10 +101,16 @@ class _SubmissionPageState extends State<SubmissionPage> {
   }
 
   Future<void> _submit() async {
-    if (!_form.currentState!.validate()) return;
+    if (_busy || !_form.currentState!.validate()) return;
     final photo = _photo;
     if (photo == null) {
       setState(() => _error = 'Elige una foto del equipo.');
+      return;
+    }
+    if (_proof.text.trim().isEmpty && _proofPhoto == null) {
+      setState(
+        () => _error = 'Agrega una descripción o una foto del comprobante.',
+      );
       return;
     }
     final title = _title.text.trim();
@@ -97,42 +122,50 @@ class _SubmissionPageState extends State<SubmissionPage> {
     });
 
     try {
-      final imageUrl = await CloudinaryService().uploadImage(photo);
-      if (widget.onSubmitDetails case final submit?) {
-        await submit(
-          title: title,
-          description: description,
-          proof: proof,
-          photo: imageUrl,
-          category: _category,
-          price: int.parse(_price.text.trim()),
-          condition: _condition,
-          location: _location,
-        );
-      } else {
-        await widget.onSubmit(
-          title,
-          description,
-          proof,
-          encodeListingPhoto(photo),
-        );
-      }
+      await widget.repository.submit(
+        listingId: widget.listingId,
+        title: title,
+        description: description,
+        proof: proof,
+        proofPhoto: _proofPhoto == null
+            ? null
+            : encodeListingPhoto(_proofPhoto!),
+        serial: _serial.text.trim(),
+        imei: _imei.text.trim(),
+        photo: encodeListingPhoto(photo),
+        category: _category,
+        price: int.parse(_price.text.trim()),
+        condition: _condition,
+        location: _location,
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Anuncio enviado a revisión de propiedad.'),
         ),
       );
-      Navigator.of(context).pop();
-    } on FirebaseException {
+      if (widget.listingId != null) {
+        Navigator.of(context).pop();
+      } else {
+        _form.currentState!.reset();
+        _title.clear();
+        _description.clear();
+        _proof.clear();
+        _price.clear();
+        _serial.clear();
+        _imei.clear();
+        setState(() {
+          _photo = null;
+          _proofPhoto = null;
+        });
+      }
+    } on Exception {
       if (mounted) {
         setState(
-          () => _error = 'No se pudo enviar el anuncio. Intenta de nuevo.',
+          () => _error =
+              'No se pudo enviar el anuncio. Revisa tu sesión e intenta de nuevo.',
         );
       }
-    } on Exception catch (error) {
-      if (mounted)
-        setState(() => _error = 'No se pudo completar la publicación: $error');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -143,6 +176,7 @@ class _SubmissionPageState extends State<SubmissionPage> {
     String label,
     int maxLength, {
     int maxLines = 1,
+    bool required = true,
   }) {
     return TextFormField(
       controller: controller,
@@ -153,8 +187,9 @@ class _SubmissionPageState extends State<SubmissionPage> {
           : TextInputAction.newline,
       maxLength: maxLength,
       maxLines: maxLines,
-      validator: (value) =>
-          value == null || value.trim().isEmpty ? 'Completa este campo.' : null,
+      validator: (value) => required && (value == null || value.trim().isEmpty)
+          ? 'Completa este campo.'
+          : null,
     );
   }
 
@@ -162,7 +197,11 @@ class _SubmissionPageState extends State<SubmissionPage> {
   Widget build(BuildContext context) {
     final photo = _photo;
     return Scaffold(
-      appBar: AppBar(title: const Text('Nuevo anuncio')),
+      appBar: AppBar(
+        title: Text(
+          widget.listingId == null ? 'Nuevo anuncio' : 'Corregir anuncio',
+        ),
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
@@ -173,9 +212,9 @@ class _SubmissionPageState extends State<SubmissionPage> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  _field(_title, 'Nombre del equipo', 100),
+                  _field(_title, 'Título o marca y modelo', 100),
                   DropdownButtonFormField<String>(
-                    value: _category,
+                    initialValue: _category,
                     decoration: const InputDecoration(labelText: 'Categoría'),
                     items:
                         const [
@@ -214,12 +253,13 @@ class _SubmissionPageState extends State<SubmissionPage> {
                     decoration: const InputDecoration(labelText: 'Precio (Bs)'),
                     validator: (v) =>
                         int.tryParse(v?.trim() ?? '') == null ||
-                            int.parse(v!.trim()) <= 0
+                            (int.parse(v!.trim()) <= 0 ||
+                                int.parse(v.trim()) > 9007199254740991)
                         ? 'Ingresa un precio mayor a cero.'
                         : null,
                   ),
                   DropdownButtonFormField<String>(
-                    value: _condition,
+                    initialValue: _condition,
                     decoration: const InputDecoration(
                       labelText: 'Estado del equipo',
                     ),
@@ -241,6 +281,29 @@ class _SubmissionPageState extends State<SubmissionPage> {
                     'Comprobante de propiedad (privado, no incluyas datos de pago)',
                     1000,
                     maxLines: 3,
+                    required: false,
+                  ),
+                  if (_proofPhoto case final evidence?)
+                    Image.memory(evidence, height: 140, fit: BoxFit.contain),
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _pickPhoto(proof: true),
+                    child: Text(
+                      _proofPhoto == null
+                          ? 'Adjuntar foto del comprobante'
+                          : 'Cambiar foto del comprobante',
+                    ),
+                  ),
+                  _field(
+                    _serial,
+                    'Número de serie (privado, si se solicita)',
+                    100,
+                    required: false,
+                  ),
+                  _field(
+                    _imei,
+                    'IMEI (privado, si se solicita)',
+                    30,
+                    required: false,
                   ),
                   if (photo != null)
                     Image.memory(photo, height: 200, fit: BoxFit.contain),
@@ -259,7 +322,11 @@ class _SubmissionPageState extends State<SubmissionPage> {
                   if (_busy) const LinearProgressIndicator(),
                   FilledButton(
                     onPressed: _busy ? null : _submit,
-                    child: const Text('Enviar a revisión'),
+                    child: Text(
+                      widget.listingId == null
+                          ? 'Enviar a revisión'
+                          : 'Reenviar a revisión',
+                    ),
                   ),
                 ],
               ),

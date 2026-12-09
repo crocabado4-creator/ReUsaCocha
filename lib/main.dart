@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
@@ -10,11 +11,33 @@ import 'firebase_options.dart';
 import 'listing_photo.dart';
 import 'submission_page.dart';
 
-final _repository = ListingRepository();
+late final ListingRepository _repository;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  const emulated = bool.fromEnvironment('FIREBASE_EMULATORS');
+  final app = await Firebase.initializeApp(
+    name: emulated ? 'reusa-demo' : null,
+    options: emulated
+        ? const FirebaseOptions(
+            apiKey: 'demo-key',
+            appId: '1:1234567890:web:1234567890',
+            messagingSenderId: '1234567890',
+            projectId: 'demo-reusa-cocha',
+          )
+        : DefaultFirebaseOptions.currentPlatform,
+  );
+  final auth = FirebaseAuth.instanceFor(app: app);
+  final firestore = FirebaseFirestore.instanceFor(app: app);
+  if (emulated) {
+    const host = String.fromEnvironment(
+      'FIREBASE_HOST',
+      defaultValue: '127.0.0.1',
+    );
+    firestore.useFirestoreEmulator(host, 8080);
+    await auth.useAuthEmulator(host, 9099);
+  }
+  _repository = ListingRepository(auth: auth, firestore: firestore);
   runApp(const ReUsaApp());
 }
 
@@ -121,14 +144,16 @@ class _CatalogPageState extends State<CatalogPage> {
   ) => StreamBuilder<List<Map<String, dynamic>>>(
     stream: _repository.watchApproved(),
     builder: (context, snapshot) {
-      if (snapshot.hasError && !snapshot.hasData)
+      if (snapshot.hasError && !snapshot.hasData) {
         return const Center(
           child: Text(
             'No se pudieron cargar los anuncios. Revisa tu conexión.',
           ),
         );
-      if (!snapshot.hasData)
+      }
+      if (!snapshot.hasData) {
         return const Center(child: CircularProgressIndicator());
+      }
       final ads = snapshot.data!.where((ad) {
         final text = '${ad['titulo'] ?? ''} ${ad['descripcion'] ?? ''}'
             .toLowerCase();
@@ -286,35 +311,33 @@ class PublishPage extends StatelessWidget {
   const PublishPage({super.key});
   @override
   Widget build(BuildContext context) {
-    if (_repository.auth.currentUser == null)
-      return _ProtectedNotice(
-        message:
-            'Inicia sesión para publicar un equipo y consultar tus anuncios.',
-      );
-    return SubmissionPage(
-      onSubmit: (_, _, _, _) async {},
-      onSubmitDetails:
-          ({
-            required title,
-            required description,
-            required proof,
-            required photo,
-            required category,
-            required price,
-            required condition,
-            required location,
-          }) => _repository.submit(
-            title: title,
-            description: description,
-            proof: proof,
-            photo: photo,
-            category: category,
-            price: price,
-            condition: condition,
-            location: location,
-          ),
+    return _SessionView(
+      builder: (context, user) => user == null
+          ? const _ProtectedNotice(
+              message: 'Inicia sesión para publicar un equipo.',
+            )
+          : SubmissionPage(key: ValueKey(user.uid), repository: _repository),
     );
   }
+}
+
+class _SessionView extends StatelessWidget {
+  const _SessionView({required this.builder});
+  final Widget Function(BuildContext, User?) builder;
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<User?>(
+    stream: _repository.auth.authStateChanges(),
+    builder: (context, session) {
+      if (session.hasError) {
+        return const Center(child: Text('No se pudo consultar la sesión.'));
+      }
+      if (session.connectionState == ConnectionState.waiting) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      return builder(context, session.data);
+    },
+  );
 }
 
 class _ProtectedNotice extends StatelessWidget {
@@ -341,13 +364,24 @@ class _ProtectedNotice extends StatelessWidget {
   );
 }
 
-class AccountPage extends StatefulWidget {
+class AccountPage extends StatelessWidget {
   const AccountPage({super.key});
+
   @override
-  State<AccountPage> createState() => _AccountPageState();
+  Widget build(BuildContext context) => _SessionView(
+    builder: (_, user) => _AccountSession(key: ValueKey(user?.uid), user: user),
+  );
 }
 
-class _AccountPageState extends State<AccountPage> {
+class _AccountSession extends StatefulWidget {
+  const _AccountSession({super.key, required this.user});
+  final User? user;
+  @override
+  State<_AccountSession> createState() => _AccountPageState();
+}
+
+class _AccountPageState extends State<_AccountSession> {
+  final _authForm = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _register = false;
@@ -361,6 +395,7 @@ class _AccountPageState extends State<AccountPage> {
   }
 
   Future<void> _authenticate() async {
+    if (_busy || !_authForm.currentState!.validate()) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -378,7 +413,27 @@ class _AccountPageState extends State<AccountPage> {
         );
       }
     } on FirebaseAuthException catch (e) {
-      setState(() => _error = e.message ?? 'No se pudo autenticar la cuenta.');
+      if (mounted) {
+        setState(
+          () => _error = switch (e.code) {
+            'invalid-email' => 'Introduce un correo válido.',
+            'email-already-in-use' => 'Ya existe una cuenta con ese correo.',
+            'weak-password' =>
+              'La contraseña no cumple los requisitos de seguridad.',
+            'invalid-credential' ||
+            'wrong-password' ||
+            'user-not-found' => 'El correo o la contraseña son incorrectos.',
+            'user-disabled' => 'Esta cuenta está deshabilitada.',
+            'network-request-failed' =>
+              'Revisa tu conexión e intenta de nuevo.',
+            'too-many-requests' => 'Demasiados intentos. Intenta más tarde.',
+            _ =>
+              _register
+                  ? 'No se pudo crear la cuenta.'
+                  : 'No se pudo iniciar sesión.',
+          },
+        );
+      }
     } catch (_) {
       setState(() => _error = 'Ocurrió un error. Intenta nuevamente.');
     } finally {
@@ -388,8 +443,8 @@ class _AccountPageState extends State<AccountPage> {
 
   @override
   Widget build(BuildContext context) {
-    final user = _repository.auth.currentUser;
-    if (user != null)
+    final user = widget.user;
+    if (user != null) {
       return Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
@@ -406,21 +461,29 @@ class _AccountPageState extends State<AccountPage> {
               const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed: () async {
-                  await _repository.auth.signOut();
-                  if (mounted) setState(() {});
+                  try {
+                    await _repository.auth.signOut();
+                  } on FirebaseAuthException {
+                    if (context.mounted) {
+                      _actionError(context, 'No se pudo cerrar la sesión.');
+                    }
+                  }
                 },
                 icon: const Icon(Icons.logout),
                 label: const Text('Cerrar sesión'),
               ),
-              FutureBuilder<IdTokenResult>(
-                future: user.getIdTokenResult(),
-                builder: (context, token) =>
-                    token.data?.claims?['moderator'] == true
-                    ? TextButton(
-                        onPressed: () => context.go('/revision'),
-                        child: const Text('Panel de revisión'),
-                      )
-                    : const SizedBox.shrink(),
+              StreamBuilder<bool>(
+                stream: _repository.watchSuperUser(user.uid),
+                builder: (context, role) {
+                  if (role.hasError) {
+                    return const Text('No se pudo consultar el rol.');
+                  }
+                  if (role.data != true) return const SizedBox.shrink();
+                  return TextButton(
+                    onPressed: () => context.go('/revision'),
+                    child: const Text('Panel de revisión'),
+                  );
+                },
               ),
               const Divider(height: 32),
               const Text(
@@ -430,18 +493,34 @@ class _AccountPageState extends State<AccountPage> {
               StreamBuilder(
                 stream: _repository.watchMyListings(),
                 builder: (context, ads) {
-                  if (ads.hasError)
+                  if (ads.hasError) {
                     return const Text('No se pudieron cargar tus anuncios.');
+                  }
                   if (!ads.hasData) return const LinearProgressIndicator();
-                  if (ads.data!.isEmpty)
+                  if (ads.data!.isEmpty) {
                     return const Text('Todavía no publicaste equipos.');
+                  }
                   return Column(
                     children: ads.data!.map((doc) {
                       final data = doc.data();
                       final status = '${data['estado'] ?? 'pending'}';
                       return ListTile(
                         title: Text('${data['titulo'] ?? 'Equipo'}'),
-                        subtitle: Text('Estado: $status'),
+                        subtitle:
+                            status == 'correctionRequested' ||
+                                status == 'rejected'
+                            ? StreamBuilder<String?>(
+                                stream: _repository.watchReason(doc.id),
+                                builder: (_, reason) => Text(
+                                  [
+                                    _listingStatus(status),
+                                    if (reason.hasError)
+                                      'No se pudo leer el motivo.',
+                                    ?reason.data,
+                                  ].join('\n'),
+                                ),
+                              )
+                            : Text(_listingStatus(status)),
                         trailing: status == 'approved'
                             ? TextButton(
                                 onPressed: () async {
@@ -449,7 +528,7 @@ class _AccountPageState extends State<AccountPage> {
                                     await _repository.markSold(doc.id);
                                     if (mounted) setState(() {});
                                   } catch (e) {
-                                    if (mounted)
+                                    if (context.mounted) {
                                       ScaffoldMessenger.of(
                                         context,
                                       ).showSnackBar(
@@ -459,9 +538,16 @@ class _AccountPageState extends State<AccountPage> {
                                           ),
                                         ),
                                       );
+                                    }
                                   }
                                 },
                                 child: const Text('Marcar vendido'),
+                              )
+                            : status == 'correctionRequested'
+                            ? TextButton(
+                                onPressed: () =>
+                                    _correct(context, doc.id, data),
+                                child: const Text('Corregir'),
                               )
                             : null,
                       );
@@ -477,11 +563,13 @@ class _AccountPageState extends State<AccountPage> {
               StreamBuilder(
                 stream: _repository.watchMyRequests(),
                 builder: (context, requests) {
-                  if (requests.hasError)
+                  if (requests.hasError) {
                     return const Text('No se pudieron cargar las solicitudes.');
+                  }
                   if (!requests.hasData) return const LinearProgressIndicator();
-                  if (requests.data!.isEmpty)
+                  if (requests.data!.isEmpty) {
                     return const Text('No tienes solicitudes nuevas.');
+                  }
                   return Column(
                     children: requests.data!.map((doc) {
                       final status = '${doc.data()['estado'] ?? 'pending'}';
@@ -525,58 +613,121 @@ class _AccountPageState extends State<AccountPage> {
           ),
         ),
       );
+    }
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 480),
-        child: ListView(
-          padding: const EdgeInsets.all(24),
-          shrinkWrap: true,
-          children: [
-            Text(
-              _register ? 'Crear cuenta' : 'Iniciar sesión',
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _email,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(labelText: 'Correo'),
-            ),
-            TextField(
-              controller: _password,
-              obscureText: true,
-              decoration: const InputDecoration(
-                labelText: 'Contraseña (mínimo 6 caracteres)',
+        child: Form(
+          key: _authForm,
+          child: ListView(
+            padding: const EdgeInsets.all(24),
+            shrinkWrap: true,
+            children: [
+              Text(
+                _register ? 'Crear cuenta' : 'Iniciar sesión',
+                style: Theme.of(context).textTheme.headlineSmall,
               ),
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _email,
+                enabled: !_busy,
+                validator: (value) =>
+                    RegExp(
+                      r'^[^\s@]+@[^\s@]+\.[^\s@]+$',
+                    ).hasMatch(value?.trim() ?? '')
+                    ? null
+                    : 'Introduce un correo válido.',
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(labelText: 'Correo'),
+              ),
+              TextFormField(
+                controller: _password,
+                enabled: !_busy,
+                validator: (value) => (value?.length ?? 0) < (_register ? 6 : 1)
+                    ? (_register
+                          ? 'Introduce al menos seis caracteres.'
+                          : 'Introduce tu contraseña.')
+                    : null,
+                onFieldSubmitted: (_) => _authenticate(),
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Contraseña (mínimo 6 caracteres)',
                 ),
               ),
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: _busy ? null : _authenticate,
-              child: _busy
-                  ? const CircularProgressIndicator()
-                  : Text(_register ? 'Registrarme' : 'Entrar'),
-            ),
-            TextButton(
-              onPressed: _busy
-                  ? null
-                  : () => setState(() {
-                      _register = !_register;
-                      _error = null;
-                    }),
-              child: Text(_register ? 'Ya tengo cuenta' : 'Crear cuenta'),
-            ),
-          ],
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: _busy ? null : _authenticate,
+                child: _busy
+                    ? const CircularProgressIndicator()
+                    : Text(_register ? 'Registrarme' : 'Entrar'),
+              ),
+              TextButton(
+                onPressed: _busy
+                    ? null
+                    : () => setState(() {
+                        _register = !_register;
+                        _error = null;
+                      }),
+                child: Text(_register ? 'Ya tengo cuenta' : 'Crear cuenta'),
+              ),
+            ],
+          ),
         ),
       ),
     );
+  }
+}
+
+String _listingStatus(String status) => switch (status) {
+  'pending' => 'En revisión',
+  'correctionRequested' => 'Corrección solicitada',
+  'approved' => 'Aprobado',
+  'rejected' => 'Rechazado',
+  'sold' => 'Vendido',
+  'removed' => 'Retirado',
+  _ => 'Estado desconocido',
+};
+
+void _actionError(BuildContext context, String message) {
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+}
+
+Future<void> _correct(
+  BuildContext context,
+  String id,
+  Map<String, dynamic> listing,
+) async {
+  try {
+    final evidence = await _repository.getProof(id);
+    if (!context.mounted) return;
+    if (evidence == null) {
+      _actionError(context, 'No se encontró el comprobante.');
+      return;
+    }
+    await Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute(
+        builder: (_) => SubmissionPage(
+          repository: _repository,
+          listingId: id,
+          listing: listing,
+          evidence: evidence,
+        ),
+      ),
+    );
+  } on FirebaseException {
+    if (context.mounted) {
+      _actionError(context, 'No se pudo abrir la corrección.');
+    }
   }
 }
 
@@ -667,13 +818,15 @@ Future<void> _action(
   if (value == null || value.trim().isEmpty) return;
   try {
     await send(value);
-    if (context.mounted)
+    if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Se registró tu solicitud.')),
       );
+    }
   } catch (e) {
-    if (context.mounted)
+    if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
   }
 }
 
@@ -685,10 +838,12 @@ class MapPage extends StatelessWidget {
       StreamBuilder<List<Map<String, dynamic>>>(
         stream: _repository.watchApproved(),
         builder: (context, snapshot) {
-          if (snapshot.hasError && !snapshot.hasData)
+          if (snapshot.hasError && !snapshot.hasData) {
             return const Center(child: Text('No se pudo cargar el mapa.'));
-          if (!snapshot.hasData)
+          }
+          if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
+          }
           return FlutterMap(
             options: const MapOptions(
               initialCenter: _cochabamba,
@@ -725,10 +880,9 @@ class MapPage extends StatelessWidget {
                     )
                     .toList(),
               ),
-              const RichAttributionWidget(
-                attributions: [
-                  TextSourceAttribution('© OpenStreetMap contributors'),
-                ],
+              SimpleAttributionLayer.singleLink(
+                text: '© OpenStreetMap contributors',
+                showFlutterMapPrefix: true,
               ),
             ],
           );
@@ -740,20 +894,49 @@ class ReviewPage extends StatelessWidget {
   const ReviewPage({super.key});
   @override
   Widget build(BuildContext context) {
-    final user = _repository.auth.currentUser;
-    if (user == null)
-      return const _ProtectedNotice(
-        message: 'Inicia sesión con una cuenta moderadora.',
-      );
+    return _SessionView(
+      builder: (context, user) {
+        if (user == null) {
+          return const _ProtectedNotice(
+            message: 'Inicia sesión para acceder al panel de revisión.',
+          );
+        }
+        return StreamBuilder<bool>(
+          key: ValueKey(user.uid),
+          stream: _repository.watchSuperUser(user.uid),
+          builder: (_, role) {
+            if (role.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (role.hasError || role.data != true) {
+              return const Center(
+                child: Text('El panel requiere el rol superUsuario.'),
+              );
+            }
+            return const _ReviewQueue();
+          },
+        );
+      },
+    );
+  }
+}
+
+class _ReviewQueue extends StatelessWidget {
+  const _ReviewQueue();
+
+  @override
+  Widget build(BuildContext context) {
     return StreamBuilder(
       stream: _repository.watchPending(),
       builder: (context, snapshot) {
-        if (snapshot.hasError)
+        if (snapshot.hasError) {
           return const Center(
             child: Text('No se pudo cargar la cola de revisión.'),
           );
-        if (!snapshot.hasData)
+        }
+        if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
+        }
         return ListView(
           children: [
             const Padding(
@@ -771,44 +954,9 @@ class ReviewPage extends StatelessWidget {
                 subtitle: Text(
                   '${doc.data()['categoria'] ?? ''} · Bs ${doc.data()['precio'] ?? ''}',
                 ),
-                trailing: Wrap(
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.receipt_long_outlined),
-                      tooltip: 'Ver comprobante',
-                      onPressed: () => _showProof(context, doc.id),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.check_circle_outline),
-                      tooltip: 'Aprobar',
-                      onPressed: () async {
-                        try {
-                          await _repository.moderateListing(doc.id, 'approved');
-                        } catch (e) {
-                          if (context.mounted)
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('No se pudo aprobar: $e')),
-                            );
-                        }
-                      },
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.cancel_outlined),
-                      tooltip: 'Rechazar',
-                      onPressed: () async {
-                        try {
-                          await _repository.moderateListing(doc.id, 'rejected');
-                        } catch (e) {
-                          if (context.mounted)
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('No se pudo rechazar: $e'),
-                              ),
-                            );
-                        }
-                      },
-                    ),
-                  ],
+                trailing: TextButton(
+                  onPressed: () => _openReview(context, doc.id, doc.data()),
+                  child: const Text('Revisar'),
                 ),
               ),
             ),
@@ -823,15 +971,17 @@ class ReviewPage extends StatelessWidget {
             StreamBuilder(
               stream: _repository.watchPendingReports(),
               builder: (context, reports) {
-                if (reports.hasError)
+                if (reports.hasError) {
                   return const ListTile(
                     title: Text('No se pudieron cargar los reportes.'),
                   );
+                }
                 if (!reports.hasData) return const LinearProgressIndicator();
-                if (reports.data!.isEmpty)
+                if (reports.data!.isEmpty) {
                   return const ListTile(
                     title: Text('No hay reportes pendientes.'),
                   );
+                }
                 return Column(
                   children: reports.data!
                       .map(
@@ -852,12 +1002,13 @@ class ReviewPage extends StatelessWidget {
                                   '${report.data()['listingId']}',
                                 );
                               } catch (e) {
-                                if (context.mounted)
+                                if (context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
                                       content: Text('No se pudo retirar: $e'),
                                     ),
                                   );
+                                }
                               }
                             },
                           ),
@@ -874,28 +1025,144 @@ class ReviewPage extends StatelessWidget {
   }
 }
 
-Future<void> _showProof(BuildContext context, String id) async {
+Future<void> _openReview(
+  BuildContext context,
+  String id,
+  Map<String, dynamic> listing,
+) async {
   try {
-    final proof = await _repository.getProof(id);
+    final evidence = await _repository.getProof(id);
     if (!context.mounted) return;
+    if (evidence == null) {
+      _actionError(context, 'No se encontró el comprobante.');
+      return;
+    }
     await showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Comprobante privado'),
-        content: SelectableText(proof ?? 'No se encontró el comprobante.'),
+      builder: (_) =>
+          _ReviewDialog(id: id, listing: listing, evidence: evidence),
+    );
+  } on FirebaseException {
+    if (context.mounted) {
+      _actionError(context, 'No se pudo abrir el comprobante.');
+    }
+  }
+}
+
+class _ReviewDialog extends StatefulWidget {
+  const _ReviewDialog({
+    required this.id,
+    required this.listing,
+    required this.evidence,
+  });
+  final String id;
+  final Map<String, dynamic> listing;
+  final Map<String, dynamic> evidence;
+
+  @override
+  State<_ReviewDialog> createState() => _ReviewDialogState();
+}
+
+class _ReviewDialogState extends State<_ReviewDialog> {
+  String _reason = '';
+  bool _busy = false;
+
+  Future<void> _decide(String status) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await _repository.moderateListing(
+        widget.id,
+        status,
+        _reason,
+        proofVersion: widget.evidence['actualizadoEn'] as Timestamp?,
+      );
+      if (mounted) Navigator.of(context).pop();
+    } on Exception {
+      if (mounted) {
+        _actionError(
+          context,
+          'No se pudo guardar la decisión. Revisa si el anuncio sigue pendiente.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ad = widget.listing;
+    final proof = widget.evidence;
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        title: Text(ad['titulo'] as String),
+        content: SingleChildScrollView(
+          child: SizedBox(
+            width: 480,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(ad['descripcion'] as String? ?? ''),
+                Text(
+                  "${ad['categoria']} · ${ad['estadoEquipo']} · Bs ${ad['precio']}",
+                ),
+                Text("${ad['ubicacion']}"),
+                if (decodeListingPhoto(ad['imagenURL']) case final photo?)
+                  Image.memory(photo, height: 150),
+                const Divider(),
+                const Text('Comprobante privado'),
+                if (proof['comprobante'] case final String value
+                    when value.isNotEmpty)
+                  SelectableText(value),
+                if (decodeListingPhoto(proof['fotoComprobante'])
+                    case final photo?)
+                  InteractiveViewer(
+                    child: Image.memory(photo, fit: BoxFit.contain),
+                  ),
+                for (final field in {'serial': 'Serie', 'imei': 'IMEI'}.entries)
+                  if (proof[field.key] case final String value
+                      when value.isNotEmpty)
+                    SelectableText('${field.value}: $value'),
+                TextField(
+                  enabled: !_busy,
+                  maxLength: 500,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Motivo privado para la corrección o el rechazo',
+                  ),
+                  onChanged: (value) => setState(() => _reason = value.trim()),
+                ),
+                if (_busy) const LinearProgressIndicator(),
+              ],
+            ),
+          ),
+        ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: _busy ? null : () => Navigator.of(context).pop(),
             child: const Text('Cerrar'),
+          ),
+          TextButton(
+            onPressed: _busy || _reason.isEmpty
+                ? null
+                : () => _decide('rejected'),
+            child: const Text('Rechazar'),
+          ),
+          TextButton(
+            onPressed: _busy || _reason.isEmpty
+                ? null
+                : () => _decide('correctionRequested'),
+            child: const Text('Solicitar corrección'),
+          ),
+          FilledButton(
+            onPressed: _busy ? null : () => _decide('approved'),
+            child: const Text('Aprobar'),
           ),
         ],
       ),
     );
-  } catch (e) {
-    if (context.mounted)
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo abrir el comprobante: $e')),
-      );
   }
 }
 
@@ -916,15 +1183,18 @@ class MyApp extends StatelessWidget {
       body: StreamBuilder<List<Map<String, dynamic>>>(
         stream: publishedAds,
         builder: (context, snapshot) {
-          if (snapshot.hasError)
+          if (snapshot.hasError) {
             return const Center(
               child: Text('No se pudieron cargar los anuncios'),
             );
-          if (!snapshot.hasData)
+          }
+          if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
+          }
           final ads = snapshot.data!;
-          if (ads.isEmpty)
+          if (ads.isEmpty) {
             return const Center(child: Text('Aún no hay equipos publicados'));
+          }
           return LayoutBuilder(
             builder: (context, constraints) => GridView.builder(
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
