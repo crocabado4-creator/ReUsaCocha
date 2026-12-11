@@ -1,61 +1,717 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function textoValido(valor, maximo) {
-      return valor is string && valor.size() > 0 && valor.size() <= maximo;
+    function passwordUser() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'password';
     }
 
-    function esPropietario(uid) {
+    function owner(uid) {
       return request.auth != null && request.auth.uid == uid;
     }
 
-    function esModerador() {
-      return request.auth != null && request.auth.token.get('moderator', false) == true;
+    function rolePath(uid) {
+      return /databases/$(database)/documents/roles/$(uid);
     }
 
-    function fotoValida(valor) {
-      // 23 caracteres de prefijo y hasta 204800 caracteres de Base64 (150 KiB).
-      return valor is string
-        && valor.size() <= 204823
-        && (valor.size() - 23) % 4 == 0
-        && valor.matches('data:image/jpeg;base64,/9j/[A-Za-z0-9+/]*={0,2}');
+    function isSuperUserValue(value) {
+      return value in ['superUsuario', 'SuperUsuario', 'superusuario', 'Superusuario'];
+    }
+
+    function trustedSuperUser() {
+      let path = rolePath(request.auth.uid);
+      return exists(path) ? isSuperUserValue(get(path).data.get('role', ''))
+        : (isSuperUserValue(request.auth.token.get('role', ''))
+          || (!('role' in request.auth.token) && request.auth.token.get('moderator', false) == true));
+    }
+
+    function superUserRole() {
+      return passwordUser() && trustedSuperUser();
+    }
+
+    match /roles/{uid} {
+      allow get: if passwordUser() && owner(uid);
+    }
+
+    function profilePath(uid) {
+      return /databases/$(database)/documents/usuarios/$(uid);
+    }
+
+    function privateDataPath(uid) {
+      return /databases/$(database)/documents/datosPrivados/$(uid);
+    }
+
+    function currentTerms(data) {
+      return data.get('versionTerminos', 0) is int && data.versionTerminos >= 1
+        && data.get('aceptoTerminosEn', null) is timestamp;
+    }
+
+    function activeProfile(uid) {
+      let profile = get(profilePath(uid)).data;
+      return profile != null && profile.get('suspendido', false) == false
+        && (currentTerms(profile) || profile.get('legacyProfile', false) == true);
+    }
+
+    function marketplaceUser() {
+      return passwordUser() && activeProfile(request.auth.uid);
+    }
+
+    function superUser() {
+      return superUserRole() && activeProfile(request.auth.uid);
+    }
+
+    function newTerms(data) {
+      return currentTerms(data) && data.aceptoTerminosEn == request.time;
+    }
+
+    function validPersonalData(data) {
+      return data.keys().hasAll([
+          'nombres', 'apellidos', 'telefono', 'zona'
+        ])
+        && text(data.nombres, 80)
+        && text(data.apellidos, 80)
+        && data.telefono is string && data.telefono.size() <= 20
+        && data.telefono.matches('\\+?[0-9][0-9 -]{6,18}')
+        && text(data.zona, 100)
+        && (!data.keys().hasAny(['departamento'])
+          || data.departamento in ['Cochabamba', 'La Paz', 'Santa Cruz', 'Oruro', 'Potosí', 'Chuquisaca', 'Tarija', 'Beni', 'Pando']);
+    }
+
+    function completePersonalData(data) {
+      return validPersonalData(data)
+        && data.keys().hasAll(['departamento']);
+    }
+
+    function validPrivateIdentity(data) {
+      return data.keys().hasOnly(['ci', 'fechaNacimiento', 'direccion'])
+        && data.keys().hasAll(['ci', 'fechaNacimiento', 'direccion'])
+        && data.ci is string && data.ci.matches('[A-Za-z0-9-]{5,20}')
+        && data.fechaNacimiento is string
+        && data.fechaNacimiento.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && text(data.direccion, 200);
+    }
+
+    function validSearchPreferences(data) {
+      let hasLat = data.keys().hasAny(['busquedaLatitud']);
+      let hasLng = data.keys().hasAny(['busquedaLongitud']);
+      return hasLat == hasLng
+        && (!hasLat || (data.busquedaLatitud is number
+          && data.busquedaLatitud >= -23 && data.busquedaLatitud <= -9
+          && data.busquedaLongitud is number
+          && data.busquedaLongitud >= -71 && data.busquedaLongitud <= -57))
+        && (!data.keys().hasAny(['radioBusquedaKm'])
+          || (data.radioBusquedaKm is number && data.radioBusquedaKm >= 1
+            && data.radioBusquedaKm <= 100));
+    }
+
+    function ownerProfileUpdate(uid) {
+      let data = request.resource.data;
+      let changed = data.diff(resource.data).affectedKeys();
+      let acceptanceChanged = changed.hasAny([
+        'versionTerminos', 'aceptoTerminosEn'
+      ]);
+      let personalChanged = changed.hasAny([
+        'nombres', 'apellidos', 'telefono', 'zona'
+      ]);
+      return passwordUser() && owner(uid)
+        && resource.data.get('suspendido', false) == false
+        && changed.hasOnly([
+          'versionTerminos', 'aceptoTerminosEn',
+          'nombres', 'apellidos', 'telefono', 'zona', 'departamento',
+          'zonaBusqueda', 'busquedaLatitud', 'busquedaLongitud', 'radioBusquedaKm'
+        ])
+        && (!personalChanged || validPersonalData(data))
+        && (!changed.hasAny(['departamento'])
+          || data.departamento in ['Cochabamba', 'La Paz', 'Santa Cruz', 'Oruro', 'Potosí', 'Chuquisaca', 'Tarija', 'Beni', 'Pando'])
+        && (!changed.hasAny(['zonaBusqueda']) || (data.zonaBusqueda is string && data.zonaBusqueda.size() <= 100))
+        && (!changed.hasAny(['busquedaLatitud', 'busquedaLongitud', 'radioBusquedaKm'])
+          || validSearchPreferences(data))
+        && (!acceptanceChanged || (newTerms(data)
+          && (!currentTerms(resource.data)
+            || data.versionTerminos > resource.data.get('versionTerminos', 0))));
+    }
+
+    function suspensionChange(uid) {
+      let data = request.resource.data;
+      return superUser() && !owner(uid)
+        && data.diff(resource.data).affectedKeys().hasOnly([
+          'suspendido', 'motivoSuspension', 'suspendidoEn', 'actualizadoEn'
+        ])
+        && data.actualizadoEn == request.time
+        && ((data.suspendido == true && resource.data.get('suspendido', false) == false
+              && text(data.motivoSuspension, 500) && data.suspendidoEn == request.time)
+          || (data.suspendido == false && resource.data.get('suspendido', false) == true
+              && !data.keys().hasAny(['motivoSuspension', 'suspendidoEn'])));
+    }
+
+    match /usuarios/{uid} {
+      allow get: if (passwordUser() && owner(uid)) || superUser();
+      allow list: if superUser();
+      allow create: if passwordUser() && owner(uid)
+        && request.resource.data.email == request.auth.token.email
+        && ((request.resource.data.keys().hasOnly(['email', 'legacyProfile'])
+            && request.resource.data.legacyProfile == true)
+          || (request.resource.data.keys().hasOnly([
+            'email', 'nombres', 'apellidos', 'telefono', 'zona', 'departamento',
+            'versionTerminos', 'aceptoTerminosEn'
+          ]) && completePersonalData(request.resource.data)
+            && newTerms(request.resource.data)));
+      allow update: if ownerProfileUpdate(uid)
+        || (passwordUser() && owner(uid)
+          && !currentTerms(resource.data)
+          && resource.data.get('legacyProfile', false) != true
+          && request.resource.data.legacyProfile == true
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['legacyProfile']))
+        || suspensionChange(uid);
+    }
+
+    match /datosPrivados/{uid} {
+      allow get: if passwordUser() && owner(uid);
+      allow list: if false;
+      allow create: if passwordUser() && owner(uid)
+        && validPrivateIdentity(request.resource.data)
+        && existsAfter(profilePath(uid))
+        && getAfter(profilePath(uid)).data.email == request.auth.token.email;
+      allow update: if passwordUser() && owner(uid)
+        && validPrivateIdentity(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'ci', 'fechaNacimiento', 'direccion'
+        ]);
+      allow delete: if false;
+    }
+
+    match /configuracion/{id} {
+      allow get: if id == 'terminos';
+      allow list: if false;
+
+      allow create: if id == 'terminos' && superUser()
+        && request.resource.data.keys().hasOnly([
+          'version', 'contenido', 'actualizadoEn', 'actualizadoPor'
+        ])
+        && request.resource.data.version is int
+        && request.resource.data.version >= 1
+        && text(request.resource.data.contenido, 12000)
+        && request.resource.data.actualizadoEn == request.time
+        && request.resource.data.actualizadoPor == request.auth.uid;
+
+      allow update: if id == 'terminos' && superUser()
+        && request.resource.data.keys().hasOnly([
+          'version', 'contenido', 'actualizadoEn', 'actualizadoPor'
+        ])
+        && request.resource.data.version is int
+        && request.resource.data.version == resource.data.version + 1
+        && text(request.resource.data.contenido, 12000)
+        && request.resource.data.actualizadoEn == request.time
+        && request.resource.data.actualizadoPor == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'version', 'contenido', 'actualizadoEn', 'actualizadoPor'
+        ]);
+
+      allow delete: if false;
+    }
+
+    function text(value, limit) {
+      return value is string && value.size() <= limit && value.matches('(?s).*\\S.*');
+    }
+
+    function jpeg(value, limit) {
+      return value is string && value.size() <= limit
+        && (value.size() - 23) % 4 == 0
+        && value.matches('data:image/jpeg;base64,/9j/[A-Za-z0-9+/]*={0,2}');
+    }
+
+    function listingPath(id) {
+      return /databases/$(database)/documents/listings/$(id);
+    }
+
+    function proofPath(id) {
+      return /databases/$(database)/documents/revisionesPropiedad/$(id);
+    }
+
+    function purchasePath(id) {
+      return /databases/$(database)/documents/solicitudesCompra/$(id);
+    }
+
+    function ownPurchaseId(id) {
+      let suffix = '_' + request.auth.uid;
+      let start = id.size() - suffix.size();
+      return start > 0 && id[start:id.size()] == suffix;
+    }
+
+    function ownConversationId(id) {
+      let suffix = '_' + request.auth.uid;
+      let start = id.size() - suffix.size();
+      return start > 0 && id[start:id.size()] == suffix;
+    }
+
+    function listingIsEditable(data) {
+      return data.estado in ['pending', 'correctionsRequested', 'approved', 'paused'];
+    }
+
+    function validLegacyLocation(data) {
+      let fields = ['ubicacion', 'latitud', 'longitud', 'departamento'];
+      return !data.keys().hasAny(fields)
+        || (data.keys().hasAll(['ubicacion', 'latitud', 'longitud'])
+          && text(data.ubicacion, 100)
+          && data.latitud is number && data.latitud >= -23 && data.latitud <= -9
+          && data.longitud is number && data.longitud >= -71 && data.longitud <= -57
+          && (!data.keys().hasAny(['departamento'])
+            || data.departamento in ['Cochabamba', 'La Paz', 'Santa Cruz', 'Oruro', 'Potosí', 'Chuquisaca', 'Tarija', 'Beni', 'Pando']));
+    }
+
+    function pendingListing(data, id) {
+      return data.keys().hasOnly([
+          'id', 'propietarioUid', 'titulo', 'categoria', 'marca', 'modelo',
+          'descripcion', 'condicion', 'precioCentavos', 'imagenURL',
+          'estado', 'creadoEn', 'actualizadoEn', 'version',
+          'ubicacion', 'latitud', 'longitud', 'departamento'
+        ])
+        && data.id == id && owner(data.propietarioUid) && data.estado == 'pending'
+        && text(data.titulo, 100) && text(data.marca, 80) && text(data.modelo, 80)
+        && text(data.descripcion, 1000)
+        && data.categoria in ['Herramientas', 'Electrónica', 'Electrodomésticos', 'Otros']
+        && data.condicion in ['Nuevo', 'Como nuevo', 'Bueno', 'Aceptable']
+        && data.precioCentavos is int
+        && data.precioCentavos > 0 && data.precioCentavos <= 999999999
+        && jpeg(data.imagenURL, 204823)
+        && data.creadoEn is timestamp && data.actualizadoEn == request.time
+        && data.version is int && validLegacyLocation(data);
+    }
+
+    function privateProof(data) {
+      return data.keys().hasOnly([
+          'propietarioUid', 'comprobante', 'declaracionPropiedad',
+          'serial', 'imei', 'actualizadoEn'
+        ])
+        && owner(data.propietarioUid)
+        && jpeg(data.comprobante, 614423) && data.declaracionPropiedad == true
+        && data.serial is string && data.serial.size() <= 100
+        && data.imei is string && data.imei.matches('([0-9]{15})?')
+        && data.actualizadoEn == request.time;
+    }
+
+    function updatedProof(id) {
+      let proof = getAfter(proofPath(id)).data;
+      return owner(proof.propietarioUid) && proof.actualizadoEn == request.time;
+    }
+
+    function submittedListing(id) {
+      let ad = getAfter(listingPath(id)).data;
+      return owner(ad.propietarioUid) && ad.estado == 'pending'
+        && ad.actualizadoEn == request.time;
+    }
+
+    function reservationCancelled(id, sellerUid) {
+      let path = purchasePath(resource.data.solicitudAceptadaId);
+      let purchase = get(path).data;
+      let after = getAfter(path).data;
+      return purchase.estado == 'accepted' && purchaseListingId(purchase) == id
+        && purchase.vendedorUid == sellerUid && after.estado == 'cancelled'
+        && after.actualizadoEn == request.time;
+    }
+
+    function listingDecision(id) {
+      let data = request.resource.data;
+      return data.diff(resource.data).affectedKeys().hasOnly([
+          'estado', 'motivoRevision', 'actualizadoEn', 'revisadoEn', 'revisadoPor'
+        ])
+        && data.actualizadoEn == request.time && data.revisadoEn == request.time
+        && data.revisadoPor == request.auth.uid
+        && ((resource.data.estado == 'pending' && !owner(resource.data.propietarioUid) && (
+            (data.estado == 'approved' && !('motivoRevision' in data)
+              && activeProfile(resource.data.propietarioUid)
+              && get(proofPath(id)).data.propietarioUid == resource.data.propietarioUid)
+            || (data.estado in ['correctionsRequested', 'rejected']
+              && text(data.motivoRevision, 500))))
+          || (resource.data.estado in ['approved', 'paused']
+              && data.estado == 'correctionsRequested'
+              && text(data.motivoRevision, 500))
+          || (data.estado == 'removed' && text(data.motivoRevision, 500)
+              && (resource.data.estado in ['approved', 'paused', 'correctionsRequested']
+                || (resource.data.estado == 'reserved'
+                  && reservationCancelled(id, resource.data.propietarioUid)))));
+    }
+
+    function ownerListingUpdate(id) {
+      let data = request.resource.data;
+      return owner(resource.data.propietarioUid)
+        && listingIsEditable(resource.data)
+        && ((data.estado == 'withdrawn' && data.actualizadoEn == request.time
+            && data.diff(resource.data).affectedKeys().hasOnly(['estado', 'actualizadoEn']))
+          || (pendingListing(data, id)
+            && data.creadoEn == resource.data.get('creadoEn', request.time)
+            && data.version == resource.data.get('version', 0) + 1
+            && updatedProof(id)));
+    }
+
+    function ownerListingPause() {
+      let data = request.resource.data;
+      return owner(resource.data.propietarioUid)
+        && data.actualizadoEn == request.time
+        && data.diff(resource.data).affectedKeys().hasOnly(['estado', 'actualizadoEn'])
+        && ((resource.data.estado == 'approved' && data.estado == 'paused')
+          || (resource.data.estado == 'paused' && data.estado == 'approved'));
+    }
+
+    function sellerMarkedSold() {
+      let data = request.resource.data;
+      return owner(resource.data.propietarioUid)
+        && resource.data.estado in ['approved', 'paused'] && data.estado == 'sold'
+        && data.actualizadoEn == request.time
+        && data.diff(resource.data).affectedKeys().hasOnly(['estado', 'actualizadoEn']);
+    }
+
+    function listingReservation(id) {
+      let data = request.resource.data;
+      let purchase = getAfter(purchasePath(data.solicitudAceptadaId)).data;
+      return owner(resource.data.propietarioUid)
+        && data.actualizadoEn == request.time
+        && purchaseListingId(purchase) == id && owner(purchase.vendedorUid)
+        && purchase.actualizadoEn == request.time
+        && ((resource.data.estado == 'approved' && data.estado == 'reserved'
+            && purchase.estado == 'accepted'
+            && data.diff(resource.data).affectedKeys().hasOnly([
+              'estado', 'solicitudAceptadaId', 'actualizadoEn'
+            ]))
+          || (resource.data.estado == 'reserved' && data.estado == 'sold'
+            && purchase.estado == 'sold'
+            && data.diff(resource.data).affectedKeys().hasOnly(['estado', 'actualizadoEn'])));
     }
 
     match /listings/{id} {
-      allow get: if resource.data.estado == 'approved'
-        || esPropietario(resource.data.propietarioUid) || esModerador();
-      allow list: if resource.data.estado == 'approved' || esModerador();
+      allow read: if resource.data.estado in ['approved', 'sold']
+        || owner(resource.data.propietarioUid)
+        || superUser();
 
-      allow create: if request.auth != null
-        && request.resource.data.keys().hasOnly([
-          'titulo', 'descripcion', 'imagenURL', 'propietarioUid', 'estado'
-        ])
-        && request.resource.data.propietarioUid == request.auth.uid
-        && request.resource.data.estado == 'pending'
-        && textoValido(request.resource.data.titulo, 100)
-        && textoValido(request.resource.data.descripcion, 1000)
-        && fotoValida(request.resource.data.imagenURL)
-        && !exists(/databases/$(database)/documents/revisionesPropiedad/$(id))
-        && existsAfter(/databases/$(database)/documents/revisionesPropiedad/$(id));
+      allow create: if marketplaceUser() && !trustedSuperUser()
+        && pendingListing(request.resource.data, id)
+        && request.resource.data.creadoEn == request.time
+        && request.resource.data.version == 1
+        && !exists(proofPath(id)) && updatedProof(id);
 
-      allow update: if esModerador()
-        && resource.data.estado == 'pending'
-        && request.resource.data.estado == 'approved'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado'])
-        && exists(/databases/$(database)/documents/revisionesPropiedad/$(id));
+      allow update: if marketplaceUser() && (
+        (trustedSuperUser() && listingDecision(id))
+        || (!trustedSuperUser() && (ownerListingUpdate(id) || ownerListingPause() || sellerMarkedSold()))
+        || (request.resource.data.estado in ['reserved', 'sold'] && listingReservation(id))
+      );
+
+      allow delete: if marketplaceUser() && !trustedSuperUser()
+        && owner(resource.data.propietarioUid)
+        && resource.data.estado in ['pending', 'correctionsRequested', 'approved', 'paused', 'rejected', 'withdrawn'];
     }
 
     match /revisionesPropiedad/{id} {
-      allow get: if esPropietario(resource.data.propietarioUid) || esModerador();
-      allow list: if esModerador();
+      allow get: if superUser()
+        || owner(resource.data.propietarioUid)
+        || (!exists(proofPath(id)) && owner(get(listingPath(id)).data.propietarioUid));
+      allow list: if superUser();
 
-      allow create: if request.auth != null
-        && request.resource.data.keys().hasOnly(['comprobante', 'propietarioUid'])
-        && request.resource.data.propietarioUid == request.auth.uid
-        && textoValido(request.resource.data.comprobante, 1000)
-        && !exists(/databases/$(database)/documents/listings/$(id))
-        && getAfter(/databases/$(database)/documents/listings/$(id)).data.propietarioUid
-          == request.auth.uid;
+      allow create: if marketplaceUser() && !trustedSuperUser() && privateProof(request.resource.data)
+        && (!exists(listingPath(id))
+          || listingIsEditable(get(listingPath(id)).data))
+        && submittedListing(id);
+
+      allow update: if marketplaceUser() && owner(resource.data.propietarioUid)
+        && privateProof(request.resource.data)
+        && listingIsEditable(get(listingPath(id)).data)
+        && submittedListing(id);
+
+      allow delete: if marketplaceUser() && owner(resource.data.propietarioUid)
+        && !existsAfter(listingPath(id));
+    }
+
+    function newReport(id, data) {
+      let listing = get(listingPath(data.anuncioId)).data;
+      return data.keys().hasOnly([
+          'anuncioId', 'reportanteUid', 'propietarioUid', 'motivo', 'detalle',
+          'evidencia', 'estado', 'creadoEn'
+        ])
+        && owner(data.reportanteUid) && id == data.anuncioId + '_' + data.reportanteUid
+        && listing.estado == 'approved' && data.propietarioUid == listing.propietarioUid
+        && text(data.propietarioUid, 128) && !owner(data.propietarioUid)
+        && data.motivo in [
+          'Artículo prohibido o robado', 'Fraude o estafa', 'Contenido inapropiado',
+          'Información engañosa', 'Acoso o conducta indebida', 'Otro'
+        ]
+        && data.detalle is string && data.detalle.size() <= 500
+        && (data.motivo != 'Otro' || text(data.detalle, 500))
+        && jpeg(data.evidencia, 614423)
+        && data.estado == 'pending' && data.creadoEn == request.time;
+    }
+
+    function newConversationReport(id, data) {
+      let conversation = get(conversationPath(data.conversacionId)).data;
+      return data.keys().hasOnly([
+          'anuncioId', 'conversacionId', 'reportanteUid', 'propietarioUid',
+          'reportadoUid', 'motivo', 'detalle', 'evidencia', 'estado', 'creadoEn'
+        ])
+        && text(data.conversacionId, 300)
+        && owner(data.reportanteUid)
+        && id == 'conv_' + data.conversacionId + '_' + data.reportanteUid
+        && conversation != null
+        && conversation.participantes.hasAny([request.auth.uid])
+        && data.anuncioId == conversation.anuncioId
+        && data.propietarioUid == conversation.vendedorUid
+        && (!data.keys().hasAny(['reportadoUid'])
+          || (conversation.participantes.hasAny([data.reportadoUid])
+            && !owner(data.reportadoUid)))
+        && data.motivo in [
+          'Artículo prohibido o robado', 'Fraude o estafa', 'Contenido inapropiado',
+          'Información engañosa', 'Acoso o conducta indebida', 'Otro'
+        ]
+        && text(data.detalle, 500)
+        && jpeg(data.evidencia, 614423)
+        && data.estado == 'pending' && data.creadoEn == request.time;
+    }
+
+    function reportDecision(data) {
+      return resource.data.estado == 'pending'
+        && data.diff(resource.data).affectedKeys().hasOnly([
+          'estado', 'resolucion', 'resueltoEn', 'resueltoPor'
+        ])
+        && data.estado in ['resolved', 'dismissed'] && text(data.resolucion, 500)
+        && data.resueltoEn == request.time && owner(data.resueltoPor);
+    }
+
+    match /reportes/{id} {
+      allow read: if superUser() || owner(resource.data.reportanteUid);
+      allow create: if marketplaceUser()
+        && (newReport(id, request.resource.data)
+          || newConversationReport(id, request.resource.data));
+      allow update: if superUser() && reportDecision(request.resource.data);
+    }
+
+    function conversationPath(id) {
+      return /databases/$(database)/documents/conversaciones/$(id);
+    }
+
+    function validConversation(id, data) {
+      let listing = get(listingPath(data.anuncioId)).data;
+      return data.keys().hasOnly([
+          'anuncioId', 'compradorUid', 'vendedorUid', 'participantes',
+          'tituloAnuncio', 'creadoEn'
+        ])
+        && id == data.anuncioId + '_' + data.compradorUid
+        && owner(data.compradorUid) && !owner(data.vendedorUid)
+        && text(data.vendedorUid, 128)
+        && data.participantes == [data.compradorUid, data.vendedorUid]
+        && listing.estado == 'approved'
+        && listing.propietarioUid == data.vendedorUid
+        && text(data.tituloAnuncio, 100)
+        && activeProfile(data.vendedorUid)
+        && data.creadoEn == request.time;
+    }
+
+    match /conversaciones/{id} {
+      allow get: if superUser()
+        || (marketplaceUser()
+          && ((resource != null && resource.data.participantes.hasAny([request.auth.uid]))
+            || (resource == null && ownConversationId(id))));
+      allow list: if superUser()
+        || (marketplaceUser() && resource.data.participantes.hasAny([request.auth.uid]));
+      allow create: if marketplaceUser() && !superUserRole()
+        && validConversation(id, request.resource.data);
+      allow update: if marketplaceUser()
+        && resource.data.participantes.hasAny([request.auth.uid])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'ultimoMensaje', 'actualizadoEn'
+        ])
+        && text(request.resource.data.ultimoMensaje, 1000)
+        && request.resource.data.actualizadoEn == request.time;
+      allow delete: if false;
+
+      match /mensajes/{messageId} {
+        function conversationParticipantRead() {
+          let conversation = get(conversationPath(id)).data;
+          return conversation != null
+            && conversation.participantes.hasAny([request.auth.uid]);
+        }
+
+        function conversationParticipantWrite() {
+          let conversation = existsAfter(conversationPath(id))
+            ? getAfter(conversationPath(id)).data
+            : get(conversationPath(id)).data;
+          return conversation != null
+            && conversation.participantes.hasAny([request.auth.uid]);
+        }
+
+        allow read: if superUser()
+          || (marketplaceUser() && conversationParticipantRead());
+        allow create: if marketplaceUser() && conversationParticipantWrite()
+          && owner(request.resource.data.emisorUid)
+          && request.resource.data.keys().hasOnly(['emisorUid', 'texto', 'creadoEn'])
+          && text(request.resource.data.texto, 1000)
+          && request.resource.data.creadoEn == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    function validRecoveryReopen(id, data) {
+      return id.size() == 20
+        && resource.data.estado in ['rejected', 'verified', 'failed']
+        && data.keys().hasOnly(['email', 'estado', 'creadoEn'])
+        && data.email == resource.data.email
+        && data.estado == 'pending'
+        && data.creadoEn == request.time;
+    }
+
+    function validRecoveryDecision(data) {
+      return superUser()
+        && resource.data.estado == 'pending'
+        && data.actualizadoEn == request.time
+        && owner(data.revisadoPor)
+        && ((data.estado == 'rejected'
+            && data.diff(resource.data).affectedKeys().hasOnly([
+              'estado', 'actualizadoEn', 'revisadoPor'
+            ]))
+          || (data.estado == 'approved'
+            && data.diff(resource.data).affectedKeys().hasOnly([
+              'estado', 'usuarioUid', 'actualizadoEn', 'revisadoPor'
+            ])
+            && text(data.usuarioUid, 128)
+            && exists(profilePath(data.usuarioUid))));
+    }
+
+    function validRecoveryIdentityVerification(data) {
+      let uid = resource.data.get('usuarioUid', '');
+      let hasRefs = resource.data.estado == 'approved'
+        && uid is string && uid != ''
+        && exists(profilePath(uid))
+        && exists(privateDataPath(uid));
+      let profile = hasRefs ? get(profilePath(uid)).data : {};
+      let priv = hasRefs ? get(privateDataPath(uid)).data : {};
+      let expectedName = (profile.get('nombres', '') + ' ' + profile.get('apellidos', '')).trim().lower().replace(' +', ' ');
+      return hasRefs
+        && data.estado == 'verified'
+        && data.diff(resource.data).affectedKeys().hasOnly([
+          'estado', 'nombreVerificado', 'telefonoVerificado', 'ciVerificado',
+          'fechaNacimientoVerificada', 'verificadoEn'
+        ])
+        && data.verificadoEn == request.time
+        && expectedName != ''
+        && data.nombreVerificado is string
+        && data.nombreVerificado.trim().lower().replace(' +', ' ') == expectedName
+        && data.telefonoVerificado is string
+        && profile.get('telefono', '') != ''
+        && data.telefonoVerificado.replace('[ -]', '') == profile.get('telefono', '').replace('[ -]', '')
+        && data.ciVerificado == priv.get('ci', '')
+        && data.ciVerificado != ''
+        && data.fechaNacimientoVerificada == priv.get('fechaNacimiento', '')
+        && data.fechaNacimientoVerificada != '';
+    }
+
+    function validRecoveryFailure(data) {
+      return resource.data.estado == 'approved'
+        && data.estado == 'failed'
+        && data.diff(resource.data).affectedKeys().hasOnly([
+          'estado', 'fallidoEn'
+        ])
+        && data.fallidoEn == request.time;
+    }
+
+    match /solicitudesRecuperacion/{id} {
+      allow create: if id.size() == 20
+        && request.resource.data.keys().hasOnly(['email', 'estado', 'creadoEn'])
+        && request.resource.data.email is string
+        && request.resource.data.email.size() <= 254
+        && request.resource.data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && request.resource.data.estado == 'pending'
+        && request.resource.data.creadoEn == request.time;
+      allow get: if id.size() == 20;
+      allow list: if superUser();
+      allow update: if validRecoveryReopen(id, request.resource.data)
+        || validRecoveryDecision(request.resource.data)
+        || validRecoveryIdentityVerification(request.resource.data)
+        || validRecoveryFailure(request.resource.data);
+      allow delete: if false;
+    }
+
+    function purchaseListingId(data) {
+      return data.get('anuncioId', data.get('listingId', ''));
+    }
+
+    function legacyPurchase(data) {
+      return !('anuncioId' in data) && text(data.get('listingId', ''), 1500);
+    }
+
+    function listingPrice(listing) {
+      return 'precioCentavos' in listing ? listing.precioCentavos
+        : (listing.get('precio', 0) is int ? listing.get('precio', 0) * 100 : 0);
+    }
+
+    function matchesListing(purchase, listing) {
+      return purchase.vendedorUid == listing.propietarioUid
+        && purchase.titulo == listing.titulo
+        && purchase.precioCentavos == listingPrice(listing)
+        && purchase.versionAnuncio == listing.get('version', 0);
+    }
+
+    function newPurchase(id, data) {
+      let listing = get(listingPath(data.anuncioId)).data;
+      return data.keys().hasOnly([
+          'anuncioId', 'compradorUid', 'vendedorUid', 'titulo', 'precioCentavos',
+          'versionAnuncio', 'mensaje', 'estado', 'creadoEn'
+        ])
+        && owner(data.compradorUid) && id == data.anuncioId + '_' + data.compradorUid
+        && !owner(data.vendedorUid) && listing.estado == 'approved'
+        && text(data.vendedorUid, 128) && matchesListing(data, listing)
+        && activeProfile(data.vendedorUid)
+        && data.versionAnuncio is int
+        && data.precioCentavos is int && data.precioCentavos > 0
+        && data.precioCentavos <= 999999999 && text(data.titulo, 100)
+        && data.mensaje is string && data.mensaje.size() <= 500
+        && data.estado == 'pending' && data.creadoEn == request.time;
+    }
+
+    function purchaseReservation(id, data) {
+      let path = listingPath(purchaseListingId(data));
+      let listing = get(path).data;
+      let after = getAfter(path).data;
+      return owner(data.vendedorUid) && data.vendedorUid == listing.propietarioUid
+        && data.compradorUid != data.vendedorUid
+        && (legacyPurchase(data) || matchesListing(data, listing))
+        && after.solicitudAceptadaId == id && after.actualizadoEn == request.time
+        && ((data.estado == 'accepted'
+            && (resource.data.estado == 'pending'
+              || (resource.data.estado == 'accepted' && legacyPurchase(data)))
+            && listing.estado == 'approved' && after.estado == 'reserved'
+            && activeProfile(data.compradorUid))
+          || (resource.data.estado == 'accepted' && data.estado == 'sold'
+            && listing.estado == 'reserved' && listing.solicitudAceptadaId == id
+            && after.estado == 'sold'));
+    }
+
+    function removedReservation(id, data) {
+      let path = listingPath(purchaseListingId(data));
+      let listing = get(path).data;
+      let after = getAfter(path).data;
+      return listing.estado == 'reserved' && listing.solicitudAceptadaId == id
+        && listing.propietarioUid == data.vendedorUid && after.estado == 'removed'
+        && after.actualizadoEn == request.time;
+    }
+
+    function purchaseDecision(id, data) {
+      let changed = data.diff(resource.data).affectedKeys();
+      return data.actualizadoEn == request.time
+        && (data.estado == 'accepted'
+          ? changed.hasOnly(['estado', 'actualizadoEn', 'respuestaVendedor'])
+            && (!('respuestaVendedor' in data) || text(data.respuestaVendedor, 500))
+          : changed.hasOnly(['estado', 'actualizadoEn']))
+        && ((resource.data.estado == 'pending' && (
+            (owner(data.compradorUid) && data.estado == 'cancelled')
+            || (owner(data.vendedorUid) && data.estado == 'rejected')))
+          || (data.estado in ['accepted', 'sold'] && purchaseReservation(id, data))
+          || (resource.data.estado == 'accepted' && data.estado == 'cancelled'
+              && superUserRole() && removedReservation(id, data)));
+    }
+
+    match /solicitudesCompra/{id} {
+      allow get: if marketplaceUser() && ownPurchaseId(id) && !exists(purchasePath(id));
+      allow read: if superUser() || owner(resource.data.compradorUid)
+        || owner(resource.data.vendedorUid);
+      allow create: if marketplaceUser() && newPurchase(id, request.resource.data);
+      allow update: if marketplaceUser() && purchaseDecision(id, request.resource.data);
     }
   }
 }
