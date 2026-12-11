@@ -5,10 +5,12 @@ import 'package:image/image.dart' as image;
 import 'package:latlong2/latlong.dart';
 import 'package:reusa_cocha/main.dart';
 import 'package:reusa_cocha/listing.dart';
+import 'package:reusa_cocha/listing_account.dart';
 import 'package:reusa_cocha/listing_photo.dart';
 import 'package:reusa_cocha/marketplace_map.dart';
 import 'package:reusa_cocha/recovery_page.dart';
 import 'package:reusa_cocha/submission_page.dart';
+import 'package:reusa_cocha/superuser_page.dart';
 
 void main() {
   testWidgets('Muestra el inicio sin equipos publicados', (tester) async {
@@ -372,4 +374,95 @@ void main() {
       expect(find.textContaining('oobCode'), findsNothing);
     },
   );
+
+  testWidgets(
+    'SuperAdmin puede sugerir correcciones y rechazar según términos sin bloquear botones',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 700));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final sample = Listing('ad-1', {
+        'titulo': 'Laptop HP',
+        'descripcion': 'Core i5',
+        'estado': 'pending',
+        'propietarioUid': 'seller-1',
+      });
+      ({String status, String reason})? result;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: FilledButton(
+                  onPressed: () async {
+                    result = await showListingReviewDialogForTest(
+                      context,
+                      listing: sample,
+                    );
+                  },
+                  child: const Text('Abrir'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Abrir'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Sugerir correcciones'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sugerir correcciones'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, '¿Qué debe corregir en la publicación?'),
+        'Mejora la foto del comprobante.',
+      );
+      await tester.pump();
+      await tester.ensureVisible(find.text('Enviar correcciones'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Enviar correcciones'));
+      await tester.pumpAndSettle();
+      expect(result?.status, ListingStatus.correctionsRequested.name);
+      expect(result?.reason, 'Mejora la foto del comprobante.');
+
+      result = null;
+      await tester.tap(find.text('Abrir'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Rechazar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rechazar'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.text('2. Artículos y conductas prohibidas'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('2. Artículos y conductas prohibidas'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Confirmar rechazo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirmar rechazo'));
+      await tester.pumpAndSettle();
+      expect(result?.status, ListingStatus.rejected.name);
+      expect(result?.reason, contains('Según Términos y condiciones'));
+      expect(result?.reason, contains('2. Artículos y conductas prohibidas'));
+    },
+  );
+
+  testWidgets('Pantalla de notificaciones de usuario renderiza filtros y estado vacío', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: UserNotificationsPage(uid: 'u1')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Notificaciones'), findsOneWidget);
+    expect(find.text('Por corregir'), findsOneWidget);
+    expect(find.text('Rechazadas / Anuladas'), findsOneWidget);
+    expect(find.text('Aprobadas'), findsOneWidget);
+    expect(find.text('No tienes notificaciones'), findsOneWidget);
+  });
 }

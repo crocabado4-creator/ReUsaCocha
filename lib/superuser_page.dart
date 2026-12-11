@@ -160,13 +160,15 @@ class _SuperuserPageState extends State<SuperuserPage>
     }
     final listing = Listing(id, data);
     final seller = listing.sellerId;
-    final canReview =
+    final canApprove =
         listing.status == ListingStatus.pending && seller != widget.uid;
     final canSuggestCorrections =
         seller != widget.uid &&
         (listing.status == ListingStatus.pending ||
+            listing.status == ListingStatus.correctionsRequested ||
             listing.status == ListingStatus.approved ||
             listing.status == ListingStatus.paused);
+    final canReject = canSuggestCorrections;
     final canRemove =
         listing.status == ListingStatus.approved ||
         listing.status == ListingStatus.paused ||
@@ -186,8 +188,9 @@ class _SuperuserPageState extends State<SuperuserPage>
         listing: listing,
         proof: proof,
         sellerProfile: profile,
-        canReview: canReview,
+        canApprove: canApprove,
         canSuggestCorrections: canSuggestCorrections,
+        canReject: canReject,
         sellerActive: profile != null && profile['suspendido'] != true,
         canRemove: canRemove,
         onSuspendSeller: seller != null && seller != widget.uid
@@ -198,7 +201,7 @@ class _SuperuserPageState extends State<SuperuserPage>
     if (decision == null || !mounted) return;
     await db.runTransaction((transaction) async {
       final current = (await transaction.get(ref)).data();
-      _checkUnchanged(current, data, ['estado', 'version', 'actualizadoEn']);
+      _checkUnchanged(current, data, ['estado', 'version']);
       if (decision.status == ListingStatus.removed.name &&
           current?['estado'] == ListingStatus.reserved.name) {
         final purchaseId = current?['solicitudAceptadaId'];
@@ -224,8 +227,18 @@ class _SuperuserPageState extends State<SuperuserPage>
       });
     });
     if (mounted) {
-      final label = ListingStatus.values.byName(decision.status).label;
-      _message('Anuncio actualizado a $label.');
+      final feedback = switch (ListingStatus.values.byName(decision.status)) {
+        ListingStatus.correctionsRequested =>
+          'Correcciones enviadas a las notificaciones del usuario.',
+        ListingStatus.rejected =>
+          'Publicación rechazada según términos y notificada al usuario.',
+        ListingStatus.removed =>
+          'Publicación anulada y notificada al usuario.',
+        ListingStatus.approved => 'Anuncio aprobado y publicado.',
+        _ =>
+          'Anuncio actualizado a ${ListingStatus.values.byName(decision.status).label}.',
+      };
+      _message(feedback);
     }
   });
 
@@ -2163,13 +2176,32 @@ class _AdminEntry extends StatelessWidget {
   }
 }
 
+@visibleForTesting
+Future<({String status, String reason})?> showListingReviewDialogForTest(
+  BuildContext context, {
+  required Listing listing,
+}) => showDialog<_Decision>(
+  context: context,
+  builder: (_) => _ListingReviewDialog(
+    listing: listing,
+    proof: const {},
+    sellerProfile: null,
+    canApprove: listing.status == ListingStatus.pending,
+    canSuggestCorrections: true,
+    canReject: true,
+    sellerActive: true,
+    canRemove: listing.status == ListingStatus.approved,
+  ),
+);
+
 class _ListingReviewDialog extends StatefulWidget {
   const _ListingReviewDialog({
     required this.listing,
     required this.proof,
     required this.sellerProfile,
-    required this.canReview,
+    required this.canApprove,
     required this.canSuggestCorrections,
+    required this.canReject,
     required this.sellerActive,
     required this.canRemove,
     this.onSuspendSeller,
@@ -2178,8 +2210,9 @@ class _ListingReviewDialog extends StatefulWidget {
   final Listing listing;
   final Map<String, dynamic> proof;
   final Map<String, dynamic>? sellerProfile;
-  final bool canReview;
+  final bool canApprove;
   final bool canSuggestCorrections;
+  final bool canReject;
   final bool sellerActive;
   final bool canRemove;
   final Future<void> Function()? onSuspendSeller;
@@ -2188,15 +2221,43 @@ class _ListingReviewDialog extends StatefulWidget {
   State<_ListingReviewDialog> createState() => _ListingReviewDialogState();
 }
 
+const _termsRejectionClauses = [
+  (
+    code: '1. Publicaciones y propiedad',
+    reason:
+        'El equipo no acredita propiedad del vendedor o el comprobante no es auténtico.',
+  ),
+  (
+    code: '1. Descripción y fotografías',
+    reason:
+        'La foto, precio o descripción no corresponden al equipo real o faltan datos veraces.',
+  ),
+  (
+    code: '2. Artículos y conductas prohibidas',
+    reason:
+        'Artículo robado, falsificado, ilegal, peligroso, engañoso o contenido prohibido.',
+  ),
+  (
+    code: '3. Datos de verificación',
+    reason:
+        'Se exponen serie, IMEI o datos privados personales en la publicación pública.',
+  ),
+  (
+    code: '5. Revisión y términos generales',
+    reason:
+        'Incumple los Términos y condiciones o no aplicó las correcciones solicitadas.',
+  ),
+];
+
 class _ListingReviewDialogState extends State<_ListingReviewDialog> {
   final _reasonController = TextEditingController();
   bool _confirmed = false;
 
-  static const _quickReasons = [
-    'Incumple los términos y condiciones',
-    'Mejora la foto del comprobante',
-    'Aclara la descripción o estado del equipo',
-    'Artículo prohibido o información engañosa',
+  static const _quickCorrections = [
+    'Mejora la foto del comprobante para que sea legible.',
+    'Aclara la descripción, marca, modelo o estado real del equipo.',
+    'Actualiza la foto principal mostrando el equipo completo.',
+    'Retira números de serie, IMEI o teléfonos del texto público.',
   ];
 
   String get _reason => _reasonController.text.trim();
@@ -2207,11 +2268,47 @@ class _ListingReviewDialogState extends State<_ListingReviewDialog> {
     super.dispose();
   }
 
-  void _finish(ListingStatus status) {
+  void _finish(ListingStatus status, [String? explicitReason]) {
+    final raw = (explicitReason ?? _reason).trim();
+    final safeReason = raw.length > 500 ? raw.substring(0, 500) : raw;
     Navigator.of(context).pop((
       status: status.name,
-      reason: status == ListingStatus.approved ? '' : _reason,
+      reason: status == ListingStatus.approved ? '' : safeReason,
     ));
+  }
+
+  Future<void> _handleCorrections() async {
+    if (_reason.isNotEmpty) {
+      _finish(ListingStatus.correctionsRequested, _reason);
+      return;
+    }
+    final result = await showDialog<String>(
+      context: context,
+      builder: (_) => _CorrectionPromptDialog(
+        listingTitle: widget.listing.title,
+        suggestions: _quickCorrections,
+        initialText: _reasonController.text,
+      ),
+    );
+    if (!mounted || result == null || result.trim().isEmpty) return;
+    _finish(ListingStatus.correctionsRequested, result);
+  }
+
+  Future<void> _handleTermsDecision(
+    ListingStatus targetStatus, {
+    required String title,
+    required String confirmLabel,
+  }) async {
+    final result = await showDialog<String>(
+      context: context,
+      builder: (_) => _TermsReasonDialog(
+        title: title,
+        confirmLabel: confirmLabel,
+        initialNote: _reasonController.text,
+      ),
+    );
+    if (!mounted || result == null || result.trim().isEmpty) return;
+    _finish(targetStatus, result);
   }
 
   @override
@@ -2228,7 +2325,10 @@ class _ListingReviewDialogState extends State<_ListingReviewDialog> {
         : null;
     final labels = Theme.of(context).textTheme.titleSmall;
     final showDecisionBox =
-        widget.canReview || widget.canSuggestCorrections || widget.canRemove;
+        widget.canApprove ||
+        widget.canSuggestCorrections ||
+        widget.canReject ||
+        widget.canRemove;
     final sellerName = [
       widget.sellerProfile?['nombres'],
       widget.sellerProfile?['apellidos'],
@@ -2339,13 +2439,13 @@ class _ListingReviewDialogState extends State<_ListingReviewDialog> {
                 SelectableText('${field.value} $value'),
             if (showDecisionBox) ...[
               const Divider(height: 24),
-              Text('Sugerencias rápidas', style: labels),
+              Text('Sugerencias rápidas de corrección', style: labels),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  for (final suggestion in _quickReasons)
+                  for (final suggestion in _quickCorrections)
                     ActionChip(
                       label: Text(suggestion),
                       onPressed: () => setState(
@@ -2358,9 +2458,9 @@ class _ListingReviewDialogState extends State<_ListingReviewDialog> {
               TextField(
                 controller: _reasonController,
                 decoration: const InputDecoration(
-                  labelText: 'Motivo / sugerencia para el usuario',
+                  labelText: 'Indicación para el usuario (opcional aquí)',
                   helperText:
-                      'Necesario para pedir correcciones, rechazar o anular la publicación.',
+                      'Puedes escribir qué debe corregir aquí o pulsar Sugerir correcciones / Rechazar directamente.',
                   helperMaxLines: 2,
                 ),
                 maxLength: 500,
@@ -2372,7 +2472,7 @@ class _ListingReviewDialogState extends State<_ListingReviewDialog> {
               const Text(
                 'Al anular este anuncio se cancelará automáticamente la solicitud aceptada.',
               ),
-            if (widget.canReview) ...[
+            if (widget.canApprove) ...[
               if (!widget.sellerActive)
                 const Text(
                   'Para aprobar, el vendedor debe tener una cuenta activa.',
@@ -2419,20 +2519,23 @@ class _ListingReviewDialogState extends State<_ListingReviewDialog> {
           child: const Text('Cerrar'),
         ),
         if (widget.canSuggestCorrections)
-          OutlinedButton(
-            onPressed: _reason.isEmpty
-                ? null
-                : () => _finish(ListingStatus.correctionsRequested),
-            child: const Text('Sugerir correcciones'),
+          OutlinedButton.icon(
+            onPressed: _handleCorrections,
+            icon: const Icon(Icons.edit_note_rounded, size: 18),
+            label: const Text('Sugerir correcciones'),
           ),
-        if (widget.canReview) ...[
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: _brick),
-            onPressed: _reason.isEmpty
-                ? null
-                : () => _finish(ListingStatus.rejected),
-            child: const Text('Rechazar'),
+        if (widget.canReject)
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: _brick),
+            onPressed: () => _handleTermsDecision(
+              ListingStatus.rejected,
+              title: 'Rechazar según Términos y condiciones',
+              confirmLabel: 'Confirmar rechazo',
+            ),
+            icon: const Icon(Icons.block_rounded, size: 18),
+            label: const Text('Rechazar'),
           ),
+        if (widget.canApprove)
           FilledButton(
             onPressed:
                 _confirmed &&
@@ -2443,15 +2546,245 @@ class _ListingReviewDialogState extends State<_ListingReviewDialog> {
                 : null,
             child: const Text('Aprobar'),
           ),
-        ],
         if (widget.canRemove)
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: _brick),
-            onPressed: _reason.isEmpty
-                ? null
-                : () => _finish(ListingStatus.removed),
+            onPressed: () => _reason.isNotEmpty
+                ? _finish(ListingStatus.removed, _reason)
+                : _handleTermsDecision(
+                    ListingStatus.removed,
+                    title: 'Anular según Términos y condiciones',
+                    confirmLabel: 'Confirmar anulación',
+                  ),
             child: const Text('Anular publicación'),
           ),
+      ],
+    );
+  }
+}
+
+class _CorrectionPromptDialog extends StatefulWidget {
+  const _CorrectionPromptDialog({
+    required this.listingTitle,
+    required this.suggestions,
+    this.initialText = '',
+  });
+
+  final String listingTitle;
+  final List<String> suggestions;
+  final String initialText;
+
+  @override
+  State<_CorrectionPromptDialog> createState() =>
+      _CorrectionPromptDialogState();
+}
+
+class _CorrectionPromptDialogState extends State<_CorrectionPromptDialog> {
+  late final _controller = TextEditingController(text: widget.initialText);
+
+  String get _text => _controller.text.trim();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    title: const Text('Sugerir correcciones'),
+    content: SizedBox(
+      width: 480,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Indica al usuario qué debe modificar en "${widget.listingTitle}". Esta observación llegará a su sección de Notificaciones.',
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final item in widget.suggestions)
+                ActionChip(
+                  label: Text(item),
+                  onPressed: () => setState(() => _controller.text = item),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: '¿Qué debe corregir en la publicación?',
+              hintText:
+                  'Ej. Mejora la foto del comprobante y corrige el modelo.',
+            ),
+            maxLength: 500,
+            maxLines: 3,
+            onChanged: (_) => setState(() {}),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancelar'),
+      ),
+      FilledButton.icon(
+        onPressed: _text.isEmpty ? null : () => Navigator.of(context).pop(_text),
+        icon: const Icon(Icons.send_rounded, size: 18),
+        label: const Text('Enviar correcciones'),
+      ),
+    ],
+  );
+}
+
+class _TermsReasonDialog extends StatefulWidget {
+  const _TermsReasonDialog({
+    required this.title,
+    required this.confirmLabel,
+    this.initialNote = '',
+  });
+
+  final String title;
+  final String confirmLabel;
+  final String initialNote;
+
+  @override
+  State<_TermsReasonDialog> createState() => _TermsReasonDialogState();
+}
+
+class _TermsReasonDialogState extends State<_TermsReasonDialog> {
+  int? _selectedIndex;
+  late final _noteController = TextEditingController(text: widget.initialNote);
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  String? get _combinedReason {
+    final index = _selectedIndex;
+    if (index == null) return null;
+    final clause = _termsRejectionClauses[index];
+    final extra = _noteController.text.trim();
+    final full = extra.isEmpty
+        ? 'Según Términos y condiciones (${clause.code}): ${clause.reason}'
+        : 'Según Términos y condiciones (${clause.code}): ${clause.reason} Detalle: $extra';
+    return full.length > 500 ? full.substring(0, 500) : full;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return AlertDialog(
+      scrollable: true,
+      title: Text(widget.title),
+      content: SizedBox(
+        width: 500,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Selecciona el motivo según los Términos y condiciones de ReUsa Cocha:',
+            ),
+            const SizedBox(height: 10),
+            for (var i = 0; i < _termsRejectionClauses.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
+                  color: _selectedIndex == i
+                      ? _brick.withValues(alpha: .08)
+                      : colors.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => setState(() => _selectedIndex = i),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: _selectedIndex == i
+                              ? _brick
+                              : colors.outlineVariant,
+                          width: _selectedIndex == i ? 1.6 : 1,
+                        ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            _selectedIndex == i
+                                ? Icons.radio_button_checked
+                                : Icons.radio_button_unchecked,
+                            color: _selectedIndex == i
+                                ? _brick
+                                : colors.onSurfaceVariant,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _termsRejectionClauses[i].code,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _termsRejectionClauses[i].reason,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _noteController,
+              decoration: const InputDecoration(
+                labelText: 'Detalle adicional para el usuario (opcional)',
+              ),
+              maxLength: 200,
+              maxLines: 2,
+              onChanged: (_) => setState(() {}),
+            ),
+            TextButton(
+              onPressed: () => showMarketplaceTerms(context),
+              child: const Text('Ver Términos y condiciones completos'),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: _brick),
+          onPressed: _combinedReason == null
+              ? null
+              : () => Navigator.of(context).pop(_combinedReason),
+          child: Text(widget.confirmLabel),
+        ),
       ],
     );
   }

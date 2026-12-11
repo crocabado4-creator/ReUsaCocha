@@ -318,14 +318,13 @@ service cloud.firestore {
         ])
         && data.actualizadoEn == request.time && data.revisadoEn == request.time
         && data.revisadoPor == request.auth.uid
-        && ((resource.data.estado == 'pending' && !owner(resource.data.propietarioUid) && (
-            (data.estado == 'approved' && !('motivoRevision' in data)
+        && ((resource.data.estado == 'pending' && !owner(resource.data.propietarioUid)
+              && data.estado == 'approved' && !('motivoRevision' in data)
               && activeProfile(resource.data.propietarioUid)
               && get(proofPath(id)).data.propietarioUid == resource.data.propietarioUid)
-            || (data.estado in ['correctionsRequested', 'rejected']
-              && text(data.motivoRevision, 500))))
-          || (resource.data.estado in ['approved', 'paused']
-              && data.estado == 'correctionsRequested'
+          || (resource.data.estado in ['pending', 'correctionsRequested', 'approved', 'paused']
+              && !owner(resource.data.propietarioUid)
+              && data.estado in ['correctionsRequested', 'rejected']
               && text(data.motivoRevision, 500))
           || (data.estado == 'removed' && text(data.motivoRevision, 500)
               && (resource.data.estado in ['approved', 'paused', 'correctionsRequested']

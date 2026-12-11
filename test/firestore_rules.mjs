@@ -470,9 +470,11 @@ if (process.argv.includes('--reject')) {
   }, ['creadoEn'], { exists: false })]);
   await get(convPath, moderator.idToken);
   await get(msgPath1, moderator.idToken);
-  // SuperAdmin sugiere correcciones sobre un anuncio ya aprobado.
+  // SuperAdmin sugiere correcciones sobre un anuncio ya aprobado y puede rechazarlo.
   await commit(moderator.idToken, [decision('correctionsRequested', 'Mejora la descripción', chatAd)]);
   assert.equal((await get(chatAd, seller.idToken)).fields.estado.stringValue, 'correctionsRequested');
+  await commit(moderator.idToken, [decision('rejected', 'Según Términos y condiciones (5. Revisión)', chatAd)]);
+  assert.equal((await get(chatAd, seller.idToken)).fields.estado.stringValue, 'rejected');
   // El vendedor puede eliminar su anuncio y su comprobante juntos.
   await commit(seller.idToken, [del(chatAd), del(chatProof)]);
   await get(chatAd, seller.idToken, 403);

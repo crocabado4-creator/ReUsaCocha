@@ -279,76 +279,137 @@ class _HomePage extends StatelessWidget {
               ),
       );
     }
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(7),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [marketplaceEvergreen, marketplaceTeal],
-                ),
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: const Icon(
-                Icons.eco_rounded,
-                color: Colors.white,
-                size: 20,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Flexible(child: Text(title, overflow: TextOverflow.ellipsis)),
-          ],
-        ),
-        actions: [
-          if (accountPage case final page?)
-            TextButton.icon(
-              onPressed: () => Navigator.of(
-                context,
-              ).push<void>(MaterialPageRoute(builder: page)),
-              icon: const Icon(Icons.inventory_2_outlined, size: 19),
-              label: const Text('Mis anuncios'),
-            ),
-          if (profilePage ?? accountPage case final target?)
-            Padding(
-              padding: const EdgeInsets.only(right: 10, left: 4),
-              child: Tooltip(
-                message: user == null
-                    ? 'Iniciar sesión / Mi perfil'
-                    : 'Mi perfil y ubicación',
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: () => Navigator.of(
-                    context,
-                  ).push<void>(MaterialPageRoute(builder: target)),
-                  child: CircleAvatar(
-                    radius: 19,
-                    backgroundColor: marketplaceTeal.withValues(alpha: .14),
-                    foregroundColor: marketplaceEvergreen,
-                    child: const Icon(Icons.person_rounded, size: 22),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 560;
+        return Scaffold(
+          appBar: AppBar(
+            title: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [marketplaceEvergreen, marketplaceTeal],
+                    ),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: const Icon(
+                    Icons.eco_rounded,
+                    color: Colors.white,
+                    size: 20,
                   ),
                 ),
+                const SizedBox(width: 10),
+                Flexible(child: Text(title, overflow: TextOverflow.ellipsis)),
+              ],
+            ),
+            actions: [
+              if (accountPage case final page?)
+                if (wide || user == null)
+                  TextButton.icon(
+                    onPressed: () => Navigator.of(
+                      context,
+                    ).push<void>(MaterialPageRoute(builder: page)),
+                    icon: const Icon(Icons.inventory_2_outlined, size: 19),
+                    label: const Text('Mis anuncios'),
+                  )
+                else
+                  IconButton(
+                    tooltip: 'Mis anuncios',
+                    onPressed: () => Navigator.of(
+                      context,
+                    ).push<void>(MaterialPageRoute(builder: page)),
+                    icon: const Icon(Icons.inventory_2_outlined),
+                  ),
+              if (user != null) _UserNotificationsBell(uid: user.uid),
+              if (profilePage ?? accountPage case final target?)
+                Padding(
+                  padding: const EdgeInsets.only(right: 10, left: 4),
+                  child: Tooltip(
+                    message: user == null
+                        ? 'Iniciar sesión / Mi perfil'
+                        : 'Mi perfil y ubicación',
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => Navigator.of(
+                        context,
+                      ).push<void>(MaterialPageRoute(builder: target)),
+                      child: CircleAvatar(
+                        radius: 19,
+                        backgroundColor: marketplaceTeal.withValues(alpha: .14),
+                        foregroundColor: marketplaceEvergreen,
+                        child: const Icon(Icons.person_rounded, size: 22),
+                      ),
+                    ),
+                  ),
+                )
+              else
+                const SizedBox(width: 8),
+            ],
+          ),
+          body: _Catalog(
+            publishedAds: publishedAds,
+            reportPage: reportPage,
+            purchasePage: purchasePage,
+            messagePage: messagePage,
+          ),
+          floatingActionButton: FloatingActionButton.extended(
+            onPressed: () => Navigator.of(
+              context,
+            ).push<void>(MaterialPageRoute(builder: submissionPage)),
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Publicar'),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _UserNotificationsBell extends StatelessWidget {
+  const _UserNotificationsBell({required this.uid});
+
+  final String uid;
+
+  @override
+  Widget build(BuildContext context) {
+    final db = maybeFirestore;
+    if (db == null) return const SizedBox.shrink();
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: db
+          .collection('listings')
+          .where('propietarioUid', isEqualTo: uid)
+          .snapshots(),
+      builder: (context, snapshot) {
+        final alerts =
+            snapshot.data?.docs.where((doc) {
+              final status = doc.data()['estado'];
+              return status == ListingStatus.correctionsRequested.name ||
+                  status == ListingStatus.rejected.name ||
+                  status == ListingStatus.removed.name;
+            }).length ??
+            0;
+        return IconButton(
+          tooltip: alerts > 0
+              ? 'Notificaciones ($alerts)'
+              : 'Notificaciones',
+          onPressed: () => Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) => MarketplaceAccess(
+                builder: (_, signedInUser, _) =>
+                    UserNotificationsPage(uid: signedInUser.uid),
               ),
-            )
-          else
-            const SizedBox(width: 8),
-        ],
-      ),
-      body: _Catalog(
-        publishedAds: publishedAds,
-        reportPage: reportPage,
-        purchasePage: purchasePage,
-        messagePage: messagePage,
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => Navigator.of(
-          context,
-        ).push<void>(MaterialPageRoute(builder: submissionPage)),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Publicar'),
-      ),
+            ),
+          ),
+          icon: Badge(
+            isLabelVisible: alerts > 0,
+            label: Text('$alerts'),
+            child: const Icon(Icons.notifications_outlined),
+          ),
+        );
+      },
     );
   }
 }

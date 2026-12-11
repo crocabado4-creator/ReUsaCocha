@@ -85,6 +85,68 @@ typedef _AccountListing = ({
   Listing listing,
 });
 
+Future<void> _saveUserListing(
+  FirebaseFirestore db,
+  String uid,
+  DocumentReference<Map<String, dynamic>> ref,
+  ListingDraft draft, {
+  Map<String, dynamic>? previous,
+}) async {
+  final data = {
+    ...draft.publicFields,
+    'id': ref.id,
+    'version': ((previous?['version'] as int?) ?? 0) + 1,
+    'propietarioUid': uid,
+    'estado': ListingStatus.pending.name,
+    'actualizadoEn': FieldValue.serverTimestamp(),
+  };
+  final proof = {
+    ...draft.privateFields,
+    'propietarioUid': uid,
+    'actualizadoEn': FieldValue.serverTimestamp(),
+  };
+  final proofRef = db.collection('revisionesPropiedad').doc(ref.id);
+  if (previous == null) {
+    final batch = db.batch();
+    batch.set(ref, {...data, 'creadoEn': FieldValue.serverTimestamp()});
+    batch.set(proofRef, proof);
+    await batch.commit();
+    return;
+  }
+  await db.runTransaction((transaction) async {
+    await _checkCurrentUserListing(transaction, uid, ref, previous);
+    transaction.update(ref, {
+      ...data,
+      'precio': FieldValue.delete(),
+      'estadoEquipo': FieldValue.delete(),
+      'motivoRevision': FieldValue.delete(),
+      'revisadoEn': FieldValue.delete(),
+      'revisadoPor': FieldValue.delete(),
+      'creadoEn': previous['creadoEn'] ?? FieldValue.serverTimestamp(),
+    });
+    transaction.set(proofRef, proof);
+  });
+}
+
+Future<void> _checkCurrentUserListing(
+  Transaction transaction,
+  String uid,
+  DocumentReference<Map<String, dynamic>> ref,
+  Map<String, dynamic> expected,
+) async {
+  final current = (await transaction.get(ref)).data();
+  if (current == null ||
+      current['propietarioUid'] != uid ||
+      current['estado'] != expected['estado'] ||
+      current['version'] != expected['version'] ||
+      current['actualizadoEn'] != expected['actualizadoEn']) {
+    throw FirebaseException(
+      plugin: 'cloud_firestore',
+      code: 'permission-denied',
+    );
+  }
+}
+
 class _AccountPage extends StatefulWidget {
   const _AccountPage({
     super.key,
@@ -121,61 +183,13 @@ class _AccountPageState extends State<_AccountPage> {
     DocumentReference<Map<String, dynamic>> ref,
     ListingDraft draft, {
     Map<String, dynamic>? previous,
-  }) async {
-    final uid = widget.user.uid;
-    final data = {
-      ...draft.publicFields,
-      'id': ref.id,
-      'version': ((previous?['version'] as int?) ?? 0) + 1,
-      'propietarioUid': uid,
-      'estado': ListingStatus.pending.name,
-      'actualizadoEn': FieldValue.serverTimestamp(),
-    };
-    final proof = {
-      ...draft.privateFields,
-      'propietarioUid': uid,
-      'actualizadoEn': FieldValue.serverTimestamp(),
-    };
-    final proofRef = _proofs.doc(ref.id);
-    if (previous == null) {
-      final batch = _db.batch();
-      batch.set(ref, {...data, 'creadoEn': FieldValue.serverTimestamp()});
-      batch.set(proofRef, proof);
-      await batch.commit();
-      return;
-    }
-    await _db.runTransaction((transaction) async {
-      await _checkCurrent(transaction, ref, previous);
-      transaction.update(ref, {
-        ...data,
-        'precio': FieldValue.delete(),
-        'estadoEquipo': FieldValue.delete(),
-        'motivoRevision': FieldValue.delete(),
-        'revisadoEn': FieldValue.delete(),
-        'revisadoPor': FieldValue.delete(),
-        'creadoEn': previous['creadoEn'] ?? FieldValue.serverTimestamp(),
-      });
-      transaction.set(proofRef, proof);
-    });
-  }
+  }) => _saveUserListing(_db, widget.user.uid, ref, draft, previous: previous);
 
   Future<void> _checkCurrent(
     Transaction transaction,
     DocumentReference<Map<String, dynamic>> ref,
     Map<String, dynamic> expected,
-  ) async {
-    final current = (await transaction.get(ref)).data();
-    if (current == null ||
-        current['propietarioUid'] != widget.user.uid ||
-        current['estado'] != expected['estado'] ||
-        current['version'] != expected['version'] ||
-        current['actualizadoEn'] != expected['actualizadoEn']) {
-      throw FirebaseException(
-        plugin: 'cloud_firestore',
-        code: 'permission-denied',
-      );
-    }
-  }
+  ) => _checkCurrentUserListing(transaction, widget.user.uid, ref, expected);
 
   Future<void> _edit(QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
       _run(() async {
@@ -338,6 +352,14 @@ class _AccountPageState extends State<_AccountPage> {
     MaterialPageRoute(
       builder: (_) => MarketplaceAccess(
         builder: (_, user, _) => MarketplaceConversationsPage(uid: user.uid),
+      ),
+    ),
+  );
+
+  void _openNotifications() => Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => MarketplaceAccess(
+        builder: (_, user, _) => UserNotificationsPage(uid: user.uid),
       ),
     ),
   );
@@ -518,7 +540,7 @@ class _AccountPageState extends State<_AccountPage> {
     );
   }
 
-  List<Widget> _shortcuts() => [
+  List<Widget> _shortcuts(int notificationAlerts) => [
     if (widget.isSuperUser)
       _AccountShortcut(
         title: 'Panel de SuperAdmin',
@@ -528,6 +550,16 @@ class _AccountPageState extends State<_AccountPage> {
         onTap: _busy ? null : _openSuperuser,
       ),
     if (!widget.isSuperUser) ...[
+      _AccountShortcut(
+        title: 'Notificaciones',
+        subtitle: notificationAlerts > 0
+            ? '$notificationAlerts aviso${notificationAlerts == 1 ? '' : 's'} de revisión o corrección'
+            : 'Correcciones solicitadas, rechazos y aprobaciones',
+        icon: Icons.notifications_active_outlined,
+        color: notificationAlerts > 0 ? marketplaceCrimson : marketplaceAmber,
+        badgeCount: notificationAlerts,
+        onTap: _busy ? null : _openNotifications,
+      ),
       _AccountShortcut(
         title: 'Publicar equipo',
         subtitle: 'Envía un anuncio a revisión',
@@ -586,6 +618,19 @@ class _AccountPageState extends State<_AccountPage> {
           (a, b) => (b.listing.updatedAt?.millisecondsSinceEpoch ?? 0)
               .compareTo(a.listing.updatedAt?.millisecondsSinceEpoch ?? 0),
         );
+    final pendingCorrections = items
+        .where(
+          (item) => item.listing.status == ListingStatus.correctionsRequested,
+        )
+        .toList();
+    final notificationAlerts = items
+        .where(
+          (item) =>
+              item.listing.status == ListingStatus.correctionsRequested ||
+              item.listing.status == ListingStatus.rejected ||
+              item.listing.status == ListingStatus.removed,
+        )
+        .length;
     final visible = items
         .where((item) => _filter.includes(item.listing.status))
         .where((item) {
@@ -694,12 +739,79 @@ class _AccountPageState extends State<_AccountPage> {
                           spacing: gap,
                           runSpacing: gap,
                           children: [
-                            for (final shortcut in _shortcuts())
+                            for (final shortcut
+                                in _shortcuts(notificationAlerts))
                               SizedBox(width: width, child: shortcut),
                           ],
                         );
                       },
                     ),
+                    if (!widget.isSuperUser && pendingCorrections.isNotEmpty) ...[
+                      const SizedBox(height: 18),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: marketplaceAmber.withValues(alpha: .10),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: marketplaceAmber.withValues(alpha: .45),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.edit_notifications_outlined,
+                                  color: Color(0xFFB45309),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Correcciones solicitadas (${pendingCorrections.length})',
+                                    style: textTheme.titleSmall?.copyWith(
+                                      color: const Color(0xFF92400E),
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: _openNotifications,
+                                  child: const Text('Ver todas'),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            for (final item in pendingCorrections)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '${item.listing.title}: ${item.listing.reviewReason ?? 'Revisa las observaciones del SuperUsuario.'}',
+                                        style: const TextStyle(
+                                          color: Color(0xFF78350F),
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    FilledButton.tonal(
+                                      onPressed: _busy
+                                          ? null
+                                          : () => _edit(item.doc),
+                                      child: const Text('Corregir'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 26),
                     if (!widget.isSuperUser) ...[
                       Text(
@@ -942,6 +1054,7 @@ class _AccountShortcut extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.onTap,
+    this.badgeCount = 0,
   });
 
   final String title;
@@ -949,6 +1062,7 @@ class _AccountShortcut extends StatelessWidget {
   final IconData icon;
   final Color color;
   final VoidCallback? onTap;
+  final int badgeCount;
 
   @override
   Widget build(BuildContext context) => HoverScaleCard(
@@ -957,21 +1071,25 @@ class _AccountShortcut extends StatelessWidget {
     borderRadius: 18,
     child: ListTile(
       minVerticalPadding: 14,
-      leading: Container(
-        width: 46,
-        height: 46,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              color.withValues(alpha: .16),
-              color.withValues(alpha: .06),
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+      leading: Badge(
+        isLabelVisible: badgeCount > 0,
+        label: Text('$badgeCount'),
+        child: Container(
+          width: 46,
+          height: 46,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                color.withValues(alpha: .16),
+                color.withValues(alpha: .06),
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(14),
           ),
-          borderRadius: BorderRadius.circular(14),
+          child: Icon(icon, size: 23, color: color),
         ),
-        child: Icon(icon, size: 23, color: color),
       ),
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
       subtitle: Text(subtitle),
@@ -1046,12 +1164,34 @@ class _AccountListingTile extends StatelessWidget {
                         const SizedBox(height: 5),
                         _StatusPill(status: listing.status),
                         if (listing.reviewReason case final reason?) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            reason,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: colors.error),
+                          const SizedBox(height: 6),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color:
+                                  listing.status ==
+                                      ListingStatus.correctionsRequested
+                                  ? marketplaceAmber.withValues(alpha: .12)
+                                  : colors.errorContainer.withValues(
+                                      alpha: .45,
+                                    ),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              listing.status ==
+                                      ListingStatus.correctionsRequested
+                                  ? 'Corrección solicitada: $reason'
+                                  : 'Motivo de revisión: $reason',
+                              style: TextStyle(
+                                color:
+                                    listing.status ==
+                                        ListingStatus.correctionsRequested
+                                    ? const Color(0xFF92400E)
+                                    : colors.error,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
                         ],
                       ],
@@ -1132,4 +1272,441 @@ class _StatusPill extends StatelessWidget {
       ),
     );
   }
+}
+
+class UserNotificationsPage extends StatefulWidget {
+  const UserNotificationsPage({super.key, required this.uid});
+
+  final String uid;
+
+  @override
+  State<UserNotificationsPage> createState() => _UserNotificationsPageState();
+}
+
+class _UserNotificationsPageState extends State<UserNotificationsPage> {
+  final FirebaseFirestore? _db = maybeFirestore;
+  String _filter = 'all';
+  bool _busy = false;
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _stream = _watch();
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> _watch() {
+    final db = _db;
+    if (db == null) return const Stream.empty();
+    return db
+        .collection('listings')
+        .where('propietarioUid', isEqualTo: widget.uid)
+        .snapshots(includeMetadataChanges: true);
+  }
+
+  void _refresh() => setState(() => _stream = _watch());
+
+  Future<void> _editCorrection(
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+  ) async {
+    final db = _db;
+    if (_busy || db == null) return;
+    setState(() => _busy = true);
+    try {
+      final proof = await db
+          .collection('revisionesPropiedad')
+          .doc(doc.id)
+          .get(const GetOptions(source: Source.server));
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => SubmissionPage(
+            listing: doc.data(),
+            proof: proof.data() ?? {},
+            onSubmit: (draft) => _saveUserListing(
+              db,
+              widget.uid,
+              doc.reference,
+              draft,
+              previous: doc.data(),
+            ),
+          ),
+        ),
+      );
+    } on FirebaseException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error.message ?? 'No se pudo abrir el editor de la publicación.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _deleteListing(
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+  ) async {
+    final db = _db;
+    if (_busy || db == null) return;
+    final title = doc.data()['titulo'];
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Eliminar publicación'),
+        content: Text(
+          '¿Deseas eliminar "${title is String ? title : 'este anuncio'}" permanentemente?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: marketplaceCrimson),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final batch = db.batch();
+      batch.delete(doc.reference);
+      batch.delete(db.collection('revisionesPropiedad').doc(doc.id));
+      await batch.commit();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Publicación eliminada.')));
+      }
+    } on FirebaseException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error.message ?? 'No se pudo eliminar la publicación.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Notificaciones'),
+      actions: [
+        IconButton(
+          onPressed: _busy ? null : _refresh,
+          icon: const Icon(Icons.refresh_rounded),
+          tooltip: 'Actualizar notificaciones',
+        ),
+      ],
+      bottom: _busy
+          ? const PreferredSize(
+              preferredSize: Size.fromHeight(3),
+              child: LinearProgressIndicator(minHeight: 3),
+            )
+          : null,
+    ),
+    body: Column(
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+          child: Row(
+            children: [
+              for (final entry in const {
+                'all': 'Todas',
+                'corrections': 'Por corregir',
+                'rejected': 'Rechazadas / Anuladas',
+                'approved': 'Aprobadas',
+              }.entries) ...[
+                ChoiceChip(
+                  label: Text(entry.value),
+                  selected: _filter == entry.key,
+                  onSelected: (_) => setState(() => _filter = entry.key),
+                ),
+                const SizedBox(width: 8),
+              ],
+            ],
+          ),
+        ),
+        Expanded(
+          child: _db == null
+              ? const MarketplaceNotice(
+                  icon: Icons.notifications_none_rounded,
+                  title: 'No tienes notificaciones',
+                  description:
+                      'Aquí verás correcciones solicitadas, rechazos y aprobaciones de tus publicaciones.',
+                )
+              : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: _stream,
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return MarketplaceNotice(
+                        icon: Icons.cloud_off_outlined,
+                        title: 'No se pudieron cargar las notificaciones',
+                        actions: [
+                          OutlinedButton(
+                            onPressed: _refresh,
+                            child: const Text('Reintentar'),
+                          ),
+                        ],
+                      );
+                    }
+                    if (!snapshot.hasData) {
+                      return const MarketplaceNotice(
+                        icon: Icons.sync_outlined,
+                        title: 'Cargando notificaciones',
+                      );
+                    }
+                    final items = [
+                      for (final doc in snapshot.data!.docs)
+                        (doc: doc, listing: Listing(doc.id, doc.data())),
+                    ].where((item) {
+                      final st = item.listing.status;
+                      final isRelevant =
+                          st == ListingStatus.correctionsRequested ||
+                          st == ListingStatus.rejected ||
+                          st == ListingStatus.removed ||
+                          st == ListingStatus.approved;
+                      if (!isRelevant) return false;
+                      return switch (_filter) {
+                        'corrections' => st == ListingStatus.correctionsRequested,
+                        'rejected' =>
+                          st == ListingStatus.rejected ||
+                          st == ListingStatus.removed,
+                        'approved' => st == ListingStatus.approved,
+                        _ => true,
+                      };
+                    }).toList()
+                      ..sort((a, b) {
+                        int priority(ListingStatus? s) => switch (s) {
+                          ListingStatus.correctionsRequested => 0,
+                          ListingStatus.rejected || ListingStatus.removed => 1,
+                          ListingStatus.approved => 2,
+                          _ => 3,
+                        };
+                        final p = priority(
+                          a.listing.status,
+                        ).compareTo(priority(b.listing.status));
+                        if (p != 0) return p;
+                        final tb =
+                            (b.listing.reviewedAt ?? b.listing.updatedAt)
+                                ?.millisecondsSinceEpoch ??
+                            0;
+                        final ta =
+                            (a.listing.reviewedAt ?? a.listing.updatedAt)
+                                ?.millisecondsSinceEpoch ??
+                            0;
+                        return tb.compareTo(ta);
+                      });
+
+                    if (items.isEmpty) {
+                      return const MarketplaceNotice(
+                        icon: Icons.notifications_none_rounded,
+                        title: 'No hay notificaciones en este filtro',
+                        description:
+                            'Cuando el SuperUsuario revise tus publicaciones, sus observaciones aparecerán aquí.',
+                      );
+                    }
+
+                    return Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 820),
+                        child: ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+                          itemCount: items.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (context, index) {
+                            final item = items[index];
+                            final listing = item.listing;
+                            final st = listing.status;
+                            final isCorrection =
+                                st == ListingStatus.correctionsRequested;
+                            final isNegative =
+                                st == ListingStatus.rejected ||
+                                st == ListingStatus.removed;
+                            final accent = isCorrection
+                                ? marketplaceAmber
+                                : isNegative
+                                ? marketplaceCrimson
+                                : marketplaceTeal;
+                            final heading = switch (st) {
+                              ListingStatus.correctionsRequested =>
+                                'Corrección solicitada en tu publicación',
+                              ListingStatus.rejected =>
+                                'Publicación rechazada por Términos',
+                              ListingStatus.removed =>
+                                'Publicación anulada por SuperUsuario',
+                              ListingStatus.approved => 'Publicación aprobada',
+                              _ => 'Actualización de publicación',
+                            };
+                            final photo = decodeListingPhoto(listing.imageUrl);
+                            return AnimatedEntrance(
+                              index: index,
+                              child: Card(
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(18),
+                                  side: BorderSide(
+                                    color: accent.withValues(alpha: .4),
+                                  ),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(14),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          if (photo != null)
+                                            ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                              child: Image.memory(
+                                                photo,
+                                                width: 48,
+                                                height: 48,
+                                                fit: BoxFit.cover,
+                                                errorBuilder: (_, _, _) =>
+                                                    const SizedBox.shrink(),
+                                              ),
+                                            )
+                                          else
+                                            Icon(
+                                              isCorrection
+                                                  ? Icons.edit_note_rounded
+                                                  : isNegative
+                                                  ? Icons.block_rounded
+                                                  : Icons.check_circle_outline,
+                                              color: accent,
+                                              size: 32,
+                                            ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  heading,
+                                                  style: TextStyle(
+                                                    color: accent,
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 13,
+                                                  ),
+                                                ),
+                                                Text(
+                                                  listing.title,
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .titleMedium
+                                                      ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          _StatusPill(status: st),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Container(
+                                        width: double.infinity,
+                                        padding: const EdgeInsets.all(12),
+                                        decoration: BoxDecoration(
+                                          color: accent.withValues(alpha: .08),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          isCorrection
+                                              ? 'Qué debes modificar: ${listing.reviewReason ?? 'Revisa tu publicación y vuelve a enviarla.'}'
+                                              : isNegative
+                                              ? (listing.reviewReason ??
+                                                    'Incumple los Términos y condiciones de la aplicación.')
+                                              : 'Tu equipo fue aprobado y ya está visible en el catálogo.',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            color: isNegative
+                                                ? marketplaceCrimson
+                                                : null,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        children: [
+                                          if (isCorrection)
+                                            FilledButton.icon(
+                                              onPressed: _busy
+                                                  ? null
+                                                  : () => _editCorrection(
+                                                      item.doc,
+                                                    ),
+                                              icon: const Icon(
+                                                Icons.edit_outlined,
+                                                size: 18,
+                                              ),
+                                              label: const Text(
+                                                'Corregir publicación',
+                                              ),
+                                            ),
+                                          if (isNegative) ...[
+                                            OutlinedButton.icon(
+                                              onPressed: () =>
+                                                  showMarketplaceTerms(context),
+                                              icon: const Icon(
+                                                Icons.policy_outlined,
+                                                size: 18,
+                                              ),
+                                              label: const Text('Ver términos'),
+                                            ),
+                                            if (st == ListingStatus.rejected)
+                                              TextButton.icon(
+                                                style: TextButton.styleFrom(
+                                                  foregroundColor:
+                                                      marketplaceCrimson,
+                                                ),
+                                                onPressed: _busy
+                                                    ? null
+                                                    : () => _deleteListing(
+                                                        item.doc,
+                                                      ),
+                                                icon: const Icon(
+                                                  Icons.delete_outline,
+                                                  size: 18,
+                                                ),
+                                                label: const Text('Eliminar'),
+                                              ),
+                                          ],
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    ),
+  );
 }
