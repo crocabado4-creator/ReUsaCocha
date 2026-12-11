@@ -675,21 +675,39 @@ class _CatalogState extends State<_Catalog> {
                               style: Theme.of(context).textTheme.titleLarge,
                             ),
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
+                          AnimatedSwitcher(
+                            duration: MediaQuery.disableAnimationsOf(context)
+                                ? Duration.zero
+                                : const Duration(milliseconds: 220),
+                            transitionBuilder: (child, anim) => ScaleTransition(
+                              scale: anim,
+                              child: FadeTransition(opacity: anim, child: child),
                             ),
-                            decoration: BoxDecoration(
-                              color: marketplaceTeal.withValues(alpha: .1),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              '${listings.length} ${listings.length == 1 ? 'resultado' : 'resultados'}',
-                              style: const TextStyle(
-                                color: marketplaceTeal,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12,
+                            child: Container(
+                              key: ValueKey(listings.length),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    marketplaceTeal.withValues(alpha: .14),
+                                    marketplaceIndigo.withValues(alpha: .1),
+                                  ],
+                                ),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: marketplaceTeal.withValues(alpha: .25),
+                                ),
+                              ),
+                              child: Text(
+                                '${listings.length} ${listings.length == 1 ? 'resultado' : 'resultados'}',
+                                style: const TextStyle(
+                                  color: marketplaceEvergreen,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12,
+                                ),
                               ),
                             ),
                           ),
@@ -903,10 +921,19 @@ class _CatalogHero extends StatelessWidget {
         ? department!
         : '$department · ${radiusKm!.toInt()} km';
     return ClipRRect(
-      borderRadius: BorderRadius.circular(24),
+      borderRadius: BorderRadius.circular(26),
       child: Container(
-        constraints: BoxConstraints(minHeight: wide ? 210 : 170),
-        color: marketplaceEvergreen,
+        constraints: BoxConstraints(minHeight: wide ? 220 : 178),
+        decoration: BoxDecoration(
+          color: marketplaceEvergreen,
+          boxShadow: [
+            BoxShadow(
+              color: marketplaceEvergreen.withValues(alpha: .22),
+              blurRadius: 24,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
         child: Stack(
           alignment: Alignment.centerLeft,
           children: [
@@ -925,9 +952,9 @@ class _CatalogHero extends StatelessWidget {
                     colors: [
                       marketplaceEvergreen,
                       const Color(0xEC047857),
-                      const Color(0x444F46E5),
+                      const Color(0x664F46E5),
                     ],
-                    stops: [0, wide ? 0.48 : 0.54, 1],
+                    stops: [0, wide ? 0.5 : 0.56, 1],
                   ),
                 ),
               ),
@@ -936,50 +963,101 @@ class _CatalogHero extends StatelessWidget {
               left: -30,
               bottom: -40,
               child: Container(
-                width: 140,
-                height: 140,
+                width: 155,
+                height: 155,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: marketplaceMint.withValues(alpha: .16),
+                  color: marketplaceMint.withValues(alpha: .18),
+                ),
+              ),
+            ),
+            Positioned(
+              right: 26,
+              top: -28,
+              child: Container(
+                width: 120,
+                height: 120,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: marketplaceIndigo.withValues(alpha: .22),
                 ),
               ),
             ),
             Padding(
               padding: EdgeInsets.all(wide ? 32 : 20),
               child: FractionallySizedBox(
-                widthFactor: wide ? 0.66 : (scale > 1.2 ? 1 : 0.92),
+                widthFactor: wide ? 0.68 : (scale > 1.2 ? 1 : 0.94),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: .16),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.location_on_rounded,
-                            color: Color(0xFFA7F3D0),
-                            size: 15,
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
                           ),
-                          const SizedBox(width: 5),
-                          Text(
-                            locationLabel,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: .18),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: .24),
                             ),
                           ),
-                        ],
-                      ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.location_on_rounded,
+                                color: Color(0xFFA7F3D0),
+                                size: 15,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                locationLabel,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (wide)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: marketplaceAmber.withValues(alpha: .9),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.eco_rounded,
+                                  color: Colors.white,
+                                  size: 14,
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  'Economía circular',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 10),
                     Text(
@@ -1267,6 +1345,21 @@ class _ListingCard extends StatelessWidget {
                         child: photoWidget,
                       )
                     : photoWidget,
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.transparent,
+                          Colors.black.withValues(alpha: .36),
+                        ],
+                        stops: const [0.55, 1.0],
+                      ),
+                    ),
+                  ),
+                ),
                 if (listing.condition case final condition?)
                   Positioned(
                     top: 10,
@@ -1493,173 +1586,277 @@ class _ListingDetails extends StatelessWidget {
             padding: const EdgeInsets.all(20),
             children: [
               if (photo != null)
-                Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: Container(
-                    color: const Color(0xFFEDF3F0),
-                    child: current.id.isNotEmpty
-                        ? Hero(
-                            tag: 'listing-photo-${current.id}',
-                            child: Image.memory(
-                              photo,
-                              height: 320,
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, _, _) =>
-                                  const SizedBox.shrink(),
+                AnimatedEntrance(
+                  child: Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => showDialog<void>(
+                        context: context,
+                        builder: (context) => Dialog.fullscreen(
+                          child: Scaffold(
+                            appBar: AppBar(
+                              leading: IconButton(
+                                onPressed: () => Navigator.of(context).pop(),
+                                icon: const Icon(Icons.close),
+                                tooltip: 'Cerrar foto',
+                              ),
+                              title: Text(current.title),
                             ),
-                          )
-                        : Image.memory(
-                            photo,
-                            height: 320,
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                            body: Center(
+                              child: InteractiveViewer(
+                                maxScale: 5,
+                                child: Image.memory(
+                                  photo,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                            ),
                           ),
+                        ),
+                      ),
+                      child: Stack(
+                        alignment: Alignment.bottomRight,
+                        children: [
+                          Container(
+                            width: double.infinity,
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [Color(0xFFE7F4EE), Color(0xFFEDF2FE)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                            ),
+                            child: current.id.isNotEmpty
+                                ? Hero(
+                                    tag: 'listing-photo-${current.id}',
+                                    child: Image.memory(
+                                      photo,
+                                      height: 320,
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (_, _, _) =>
+                                          const SizedBox.shrink(),
+                                    ),
+                                  )
+                                : Image.memory(
+                                    photo,
+                                    height: 320,
+                                    fit: BoxFit.contain,
+                                    errorBuilder: (_, _, _) =>
+                                        const SizedBox.shrink(),
+                                  ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: .6),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.zoom_in_rounded,
+                                    color: Colors.white,
+                                    size: 16,
+                                  ),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'Ampliar',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               const SizedBox(height: 16),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Chip(
-                    avatar: Icon(
-                      isSold
-                          ? Icons.sell_rounded
-                          : Icons.verified_outlined,
-                      size: 18,
-                      color: isSold ? marketplaceCrimson : marketplaceTeal,
+              AnimatedEntrance(
+                index: 1,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Chip(
+                          avatar: Icon(
+                            isSold
+                                ? Icons.sell_rounded
+                                : Icons.verified_outlined,
+                            size: 18,
+                            color: isSold ? marketplaceCrimson : marketplaceTeal,
+                          ),
+                          label: Text(isSold ? 'Vendido' : 'Disponible'),
+                        ),
+                        if (distanceKm != null)
+                          Chip(
+                            avatar: const Icon(
+                              Icons.near_me_outlined,
+                              size: 17,
+                            ),
+                            label: Text(
+                              '${distanceKm!.toStringAsFixed(1)} km · ${proximityTag(distanceKm!)}',
+                            ),
+                          ),
+                      ],
                     ),
-                    label: Text(isSold ? 'Vendido' : 'Disponible'),
-                  ),
-                  if (distanceKm != null)
-                    Chip(
-                      avatar: const Icon(Icons.near_me_outlined, size: 17),
-                      label: Text(
-                        '${distanceKm!.toStringAsFixed(1)} km · ${proximityTag(distanceKm!)}',
+                    const SizedBox(height: 10),
+                    Text(current.title, style: theme.headlineSmall),
+                    if (price != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Bs ${formatPrice(price)}',
+                        style: theme.headlineSmall?.copyWith(
+                          color: isSold ? Colors.grey.shade600 : marketplaceTeal,
+                          decoration:
+                              isSold ? TextDecoration.lineThrough : null,
+                        ),
                       ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(current.title, style: theme.headlineSmall),
-              if (price != null) ...[
-                const SizedBox(height: 4),
-                Text(
-                  'Bs ${formatPrice(price)}',
-                  style: theme.headlineSmall?.copyWith(
-                    color: isSold ? Colors.grey.shade600 : marketplaceTeal,
-                    decoration: isSold ? TextDecoration.lineThrough : null,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 14),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Especificaciones', style: theme.titleMedium),
-                      const SizedBox(height: 10),
-                      if (current.category case final category?)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: Text('Categoría · $category'),
-                        ),
-                      if (current.condition case final condition?)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: Text('Estado · $condition'),
-                        ),
-                      if (current.location case final location?)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: Text('Zona · $location'),
-                        ),
-                      if (current.department case final department?)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: Text('Departamento · $department'),
-                        ),
-                      if (current.brand case final brand?)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: Text('Marca · $brand'),
-                        ),
-                      if (current.model case final model?)
-                        Text('Modelo · $model'),
                     ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              AnimatedEntrance(
+                index: 2,
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Especificaciones', style: theme.titleMedium),
+                        const SizedBox(height: 10),
+                        if (current.category case final category?)
+                          _SpecRow(
+                            icon: categoryStyle(category).$1,
+                            color: categoryStyle(category).$2,
+                            text: 'Categoría · $category',
+                          ),
+                        if (current.condition case final condition?)
+                          _SpecRow(
+                            icon: Icons.verified_outlined,
+                            color: marketplaceTeal,
+                            text: 'Estado · $condition',
+                          ),
+                        if (current.location case final location?)
+                          _SpecRow(
+                            icon: Icons.place_outlined,
+                            color: marketplaceIndigo,
+                            text: 'Zona · $location',
+                          ),
+                        if (current.department case final department?)
+                          _SpecRow(
+                            icon: Icons.map_outlined,
+                            color: marketplaceAmber,
+                            text: 'Departamento · $department',
+                          ),
+                        if (current.brand case final brand?)
+                          _SpecRow(
+                            icon: Icons.sell_outlined,
+                            color: marketplaceViolet,
+                            text: 'Marca · $brand',
+                          ),
+                        if (current.model case final model?)
+                          _SpecRow(
+                            icon: Icons.devices_other_outlined,
+                            color: marketplaceEvergreen,
+                            text: 'Modelo · $model',
+                            last: true,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
               const SizedBox(height: 12),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Descripción', style: theme.titleMedium),
-                      const SizedBox(height: 8),
-                      Text(current.description, style: theme.bodyLarge),
-                    ],
+              AnimatedEntrance(
+                index: 3,
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Descripción', style: theme.titleMedium),
+                        const SizedBox(height: 8),
+                        Text(current.description, style: theme.bodyLarge),
+                      ],
+                    ),
                   ),
                 ),
               ),
               const SizedBox(height: 20),
-              Wrap(
-                spacing: 12,
-                runSpacing: 10,
-                children: [
-                  if (superUserMode)
-                    FilledButton.icon(
-                      onPressed: current.id.isEmpty
-                          ? null
-                          : () => _pushSuperAdminPanel(
-                              context,
-                              listingId: current.id,
-                            ),
-                      icon: const Icon(Icons.admin_panel_settings_rounded),
-                      label: const Text('Gestionar en SuperAdmin'),
-                    )
-                  else ...[
-                    if (messagePage case final page?
-                        when hasSeller &&
-                            (isOwn || current.status != ListingStatus.sold))
+              AnimatedEntrance(
+                index: 4,
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 10,
+                  children: [
+                    if (superUserMode)
                       FilledButton.icon(
-                        onPressed: () => Navigator.of(context).push<void>(
-                          MaterialPageRoute(
-                            builder: (context) => page(context, current),
+                        onPressed: current.id.isEmpty
+                            ? null
+                            : () => _pushSuperAdminPanel(
+                                context,
+                                listingId: current.id,
+                              ),
+                        icon: const Icon(Icons.admin_panel_settings_rounded),
+                        label: const Text('Gestionar en SuperAdmin'),
+                      )
+                    else ...[
+                      if (messagePage case final page?
+                          when hasSeller &&
+                              (isOwn || current.status != ListingStatus.sold))
+                        FilledButton.icon(
+                          onPressed: () => Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (context) => page(context, current),
+                            ),
                           ),
+                          icon: const Icon(Icons.chat_bubble_outline),
+                          label: Text(isOwn ? 'Ver mensajes' : 'Enviar mensaje'),
                         ),
-                        icon: const Icon(Icons.chat_bubble_outline),
-                        label: Text(isOwn ? 'Ver mensajes' : 'Enviar mensaje'),
-                      ),
-                    if (purchasePage case final page?
-                        when hasSeller && !isOwn && price != null && !isSold)
-                      FilledButton.tonalIcon(
-                        onPressed: () => Navigator.of(context).push<void>(
-                          MaterialPageRoute(
-                            builder: (context) => page(context, current),
+                      if (purchasePage case final page?
+                          when hasSeller && !isOwn && price != null && !isSold)
+                        FilledButton.tonalIcon(
+                          onPressed: () => Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (context) => page(context, current),
+                            ),
                           ),
+                          icon: const Icon(Icons.shopping_bag_outlined),
+                          label: const Text('Solicitar compra'),
                         ),
-                        icon: const Icon(Icons.shopping_bag_outlined),
-                        label: const Text('Solicitar compra'),
-                      ),
-                    if (reportPage case final page?
-                        when hasSeller && !isOwn && !isSold)
-                      OutlinedButton.icon(
-                        onPressed: () => Navigator.of(context).push<void>(
-                          MaterialPageRoute(
-                            builder: (context) => page(context, current),
+                      if (reportPage case final page?
+                          when hasSeller && !isOwn && !isSold)
+                        OutlinedButton.icon(
+                          onPressed: () => Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (context) => page(context, current),
+                            ),
                           ),
+                          icon: const Icon(Icons.flag_outlined),
+                          label: const Text('Reportar anuncio'),
                         ),
-                        icon: const Icon(Icons.flag_outlined),
-                        label: const Text('Reportar anuncio'),
-                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ],
           ),
@@ -1667,4 +1864,37 @@ class _ListingDetails extends StatelessWidget {
       ),
     );
   }
+}
+
+class _SpecRow extends StatelessWidget {
+  const _SpecRow({
+    required this.icon,
+    required this.color,
+    required this.text,
+    this.last = false,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String text;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: last ? 0 : 8),
+    child: Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: .12),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, size: 16, color: color),
+        ),
+        const SizedBox(width: 10),
+        Expanded(child: Text(text)),
+      ],
+    ),
+  );
 }

@@ -44,11 +44,12 @@ ThemeData marketplaceTheme() {
   return base.copyWith(
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: {
-        TargetPlatform.android: ZoomPageTransitionsBuilder(),
-        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-        TargetPlatform.windows: FadeUpwardsPageTransitionsBuilder(),
-        TargetPlatform.linux: FadeUpwardsPageTransitionsBuilder(),
-        TargetPlatform.macOS: FadeUpwardsPageTransitionsBuilder(),
+        TargetPlatform.android: _MarketplacePageTransitionsBuilder(),
+        TargetPlatform.iOS: _MarketplacePageTransitionsBuilder(),
+        TargetPlatform.windows: _MarketplacePageTransitionsBuilder(),
+        TargetPlatform.linux: _MarketplacePageTransitionsBuilder(),
+        TargetPlatform.macOS: _MarketplacePageTransitionsBuilder(),
+        TargetPlatform.fuchsia: _MarketplacePageTransitionsBuilder(),
       },
     ),
     appBarTheme: AppBarTheme(
@@ -147,12 +148,45 @@ ThemeData marketplaceTheme() {
   );
 }
 
+class _MarketplacePageTransitionsBuilder extends PageTransitionsBuilder {
+  const _MarketplacePageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    return FadeTransition(
+      opacity: curved,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 0.035),
+          end: Offset.zero,
+        ).animate(curved),
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.985, end: 1.0).animate(curved),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
 class AnimatedEntrance extends StatelessWidget {
   const AnimatedEntrance({
     super.key,
     required this.child,
     this.index = 0,
-    this.offsetY = 14,
+    this.offsetY = 16,
   });
 
   final Widget child;
@@ -163,7 +197,7 @@ class AnimatedEntrance extends StatelessWidget {
   Widget build(BuildContext context) {
     final disabled = MediaQuery.disableAnimationsOf(context);
     if (disabled) return child;
-    final ms = (240 + (index.clamp(0, 8) * 35));
+    final ms = 260 + (index.clamp(0, 8) * 38);
     return TweenAnimationBuilder<double>(
       duration: Duration(milliseconds: ms),
       curve: Curves.easeOutCubic,
@@ -172,7 +206,10 @@ class AnimatedEntrance extends StatelessWidget {
         opacity: value,
         child: Transform.translate(
           offset: Offset(0, (1 - value) * offsetY),
-          child: widgetChild,
+          child: Transform.scale(
+            scale: 0.968 + (0.032 * value),
+            child: widgetChild,
+          ),
         ),
       ),
       child: child,
@@ -209,11 +246,12 @@ class _HoverScaleCardState extends State<HoverScaleCard> {
     final disabled = MediaQuery.disableAnimationsOf(context);
     final duration = disabled
         ? Duration.zero
-        : const Duration(milliseconds: 180);
+        : const Duration(milliseconds: 200);
     final outline =
         widget.borderColor ?? Theme.of(context).colorScheme.outlineVariant;
     final glow = widget.glowColor ?? marketplaceTeal;
-    final scale = _pressed ? 0.985 : (_hovered ? 1.018 : 1.0);
+    final scale = _pressed ? 0.98 : (_hovered ? 1.022 : 1.0);
+    final liftY = _pressed ? 1.0 : (_hovered ? -3.0 : 0.0);
 
     return MouseRegion(
       cursor: widget.onTap != null
@@ -221,35 +259,53 @@ class _HoverScaleCardState extends State<HoverScaleCard> {
           : MouseCursor.defer,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedScale(
-        scale: scale,
+      child: AnimatedContainer(
         duration: duration,
         curve: Curves.easeOutCubic,
-        child: AnimatedContainer(
+        transform: Matrix4.translationValues(0, liftY, 0),
+        child: AnimatedScale(
+          scale: scale,
           duration: duration,
           curve: Curves.easeOutCubic,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(widget.borderRadius),
-            border: Border.all(
-              color: _hovered ? glow.withValues(alpha: .6) : outline,
-              width: _hovered ? 1.5 : 1,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: glow.withValues(alpha: _hovered ? .16 : .05),
-                blurRadius: _hovered ? 22 : 12,
-                offset: Offset(0, _hovered ? 8 : 4),
+          child: AnimatedContainer(
+            duration: duration,
+            curve: Curves.easeOutCubic,
+            decoration: BoxDecoration(
+              gradient: _hovered
+                  ? LinearGradient(
+                      colors: [
+                        Colors.white,
+                        glow.withValues(alpha: .04),
+                      ],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    )
+                  : null,
+              color: _hovered ? null : Colors.white,
+              borderRadius: BorderRadius.circular(widget.borderRadius),
+              border: Border.all(
+                color: _hovered ? glow.withValues(alpha: .68) : outline,
+                width: _hovered ? 1.6 : 1,
               ),
-            ],
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: widget.onTap,
-              onHighlightChanged: (active) => setState(() => _pressed = active),
-              child: widget.child,
+              boxShadow: [
+                BoxShadow(
+                  color: glow.withValues(alpha: _hovered ? .22 : .06),
+                  blurRadius: _hovered ? 26 : 14,
+                  offset: Offset(0, _hovered ? 10 : 5),
+                ),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: widget.onTap,
+                splashColor: glow.withValues(alpha: .12),
+                highlightColor: glow.withValues(alpha: .06),
+                onHighlightChanged: (active) =>
+                    setState(() => _pressed = active),
+                child: widget.child,
+              ),
             ),
           ),
         ),

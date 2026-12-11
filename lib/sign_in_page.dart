@@ -301,7 +301,7 @@ class _SignInPageState extends State<SignInPage> {
 
   Widget _welcome(BuildContext context, bool wide) => Container(
     width: double.infinity,
-    padding: EdgeInsets.all(wide ? 32 : 22),
+    clipBehavior: Clip.antiAlias,
     constraints: BoxConstraints(minHeight: wide ? 380 : 0),
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(26),
@@ -318,35 +318,117 @@ class _SignInPageState extends State<SignInPage> {
         ),
       ],
     ),
-    child: Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.start,
+    child: Stack(
       children: [
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: const Color(0xFFD1FAE5),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: const Icon(
-            Icons.eco_rounded,
-            color: marketplaceEvergreen,
-            size: 32,
+        Positioned(
+          right: -28,
+          top: -32,
+          child: Container(
+            width: 140,
+            height: 140,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white.withValues(alpha: .08),
+            ),
           ),
         ),
-        SizedBox(height: wide ? 24 : 14),
-        Text(
-          _register ? 'Únete a ReUsa Cocha' : 'Bienvenido de nuevo',
-          style: Theme.of(
-            context,
-          ).textTheme.headlineSmall?.copyWith(color: Colors.white),
+        Positioned(
+          left: -30,
+          bottom: -36,
+          child: Container(
+            width: 120,
+            height: 120,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: marketplaceMint.withValues(alpha: .14),
+            ),
+          ),
         ),
-        const SizedBox(height: 8),
-        Text(
-          _register
-              ? 'Completa tus datos personales y acepta los términos. Al crear tu cuenta irás directo al Inicio con productos de tu departamento.'
-              : 'Compra, publica equipos verificados, chatea con vendedores y explora el mapa de cercanía.',
-          style: const TextStyle(color: Color(0xFFD1FAE5), fontSize: 15),
+        Padding(
+          padding: EdgeInsets.all(wide ? 32 : 22),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD1FAE5),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Icon(
+                  Icons.eco_rounded,
+                  color: marketplaceEvergreen,
+                  size: 32,
+                ),
+              ),
+              SizedBox(height: wide ? 24 : 14),
+              AnimatedSwitcher(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
+                child: Column(
+                  key: ValueKey(_register),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _register ? 'Únete a ReUsa Cocha' : 'Bienvenido de nuevo',
+                      style: Theme.of(
+                        context,
+                      ).textTheme.headlineSmall?.copyWith(color: Colors.white),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _register
+                          ? 'Completa tus datos personales y acepta los términos. Al crear tu cuenta irás directo al Inicio con productos de tu departamento.'
+                          : 'Compra, publica equipos verificados, chatea con vendedores y explora el mapa de cercanía.',
+                      style: const TextStyle(
+                        color: Color(0xFFD1FAE5),
+                        fontSize: 15,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final item in const [
+                    (Icons.verified_user_outlined, 'Publicaciones revisadas'),
+                    (Icons.map_outlined, 'Mapa cercano'),
+                    (Icons.chat_bubble_outline, 'Chat directo'),
+                  ])
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: .14),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(item.$1, color: Colors.white, size: 14),
+                          const SizedBox(width: 5),
+                          Text(
+                            item.$2,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
       ],
     ),
@@ -363,18 +445,24 @@ class _SignInPageState extends State<SignInPage> {
         border: Border.all(color: theme.colorScheme.outlineVariant),
         boxShadow: [
           BoxShadow(
-            color: marketplaceEvergreen.withValues(alpha: .05),
-            blurRadius: 16,
+            color: marketplaceEvergreen.withValues(alpha: .06),
+            blurRadius: 18,
             offset: const Offset(0, 6),
           ),
         ],
       ),
-      child: AutofillGroup(
-        child: Form(
-          key: _form,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+      child: AnimatedSize(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.topCenter,
+        child: AutofillGroup(
+          child: Form(
+            key: _form,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
               SegmentedButton<bool>(
                 segments: const [
                   ButtonSegment(
@@ -698,6 +786,7 @@ class _SignInPageState extends State<SignInPage> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
