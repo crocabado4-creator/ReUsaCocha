@@ -426,6 +426,9 @@ class _MarketplaceChatPageState extends State<MarketplaceChatPage> {
                                       color: mine
                                           ? Colors.white
                                           : marketplaceInk,
+                                      fontSize: 15.5,
+                                      height: 1.35,
+                                      fontWeight: FontWeight.w500,
                                     ),
                                   ),
                                 ),

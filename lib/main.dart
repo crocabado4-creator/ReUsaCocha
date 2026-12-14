@@ -722,7 +722,7 @@ class _CatalogState extends State<_Catalog> {
                         crossAxisCount: ((constraints.maxWidth - 32) / 270)
                             .floor()
                             .clamp(1, 4),
-                        mainAxisExtent: 332,
+                        mainAxisExtent: 358,
                         mainAxisSpacing: 16,
                         crossAxisSpacing: 16,
                       ),
@@ -1080,8 +1080,13 @@ class _CatalogHero extends StatelessWidget {
                     const Text(
                       'Compra seguro, conversa con vendedores y ubica productos en el mapa.',
                       style: TextStyle(
-                        color: Color(0xFFD1FAE5),
+                        color: Colors.white,
+                        fontSize: 15,
                         fontWeight: FontWeight.w600,
+                        height: 1.35,
+                        shadows: [
+                          Shadow(color: marketplaceEvergreen, blurRadius: 10),
+                        ],
                       ),
                     ),
                   ],
@@ -1370,14 +1375,14 @@ class _ListingCard extends StatelessWidget {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: .65),
+                        color: Colors.black.withValues(alpha: .78),
                         borderRadius: BorderRadius.circular(14),
                       ),
                       child: Text(
                         condition,
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 11,
+                          fontSize: 12,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -1389,19 +1394,19 @@ class _ListingCard extends StatelessWidget {
                     left: 10,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
+                        horizontal: 9,
+                        vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: catColor.withValues(alpha: .92),
+                        color: catColor,
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
                         category,
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
@@ -1458,27 +1463,34 @@ class _ListingCard extends StatelessWidget {
                     Text(
                       'Bs ${formatPrice(price)}',
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: isSold ? Colors.grey.shade600 : marketplaceTeal,
+                        color: isSold
+                            ? const Color(0xFF475569)
+                            : const Color(0xFF006957),
+                        fontSize: 17,
                         fontWeight: FontWeight.w800,
                         decoration: isSold ? TextDecoration.lineThrough : null,
                       ),
                     ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                   Text(
                     listing.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
+                      color: marketplaceInk,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                   Text(
                     listing.description,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      color: const Color(0xFF1E3A32),
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                   if (locationParts.isNotEmpty || distanceKm != null) ...[
@@ -1502,7 +1514,11 @@ class _ListingCard extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(fontWeight: FontWeight.w600),
+                                ?.copyWith(
+                                  color: const Color(0xFF17332B),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
                           ),
                         ),
                       ],

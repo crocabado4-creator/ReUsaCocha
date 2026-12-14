@@ -20,18 +20,23 @@ const marketplaceViolet = Color(0xFF7C3AED);
 
 ThemeData marketplaceTheme() {
   final colors = ColorScheme.fromSeed(seedColor: marketplaceTeal).copyWith(
-    primary: marketplaceTeal,
+    primary: const Color(0xFF006957),
     onPrimary: Colors.white,
     primaryContainer: const Color(0xFFD1FAE5),
-    onPrimaryContainer: marketplaceEvergreen,
-    secondary: marketplaceIndigo,
+    onPrimaryContainer: const Color(0xFF043927),
+    secondary: const Color(0xFF3730A3),
     secondaryContainer: const Color(0xFFE0E7FF),
-    tertiary: marketplaceAmber,
+    onSecondaryContainer: const Color(0xFF1E1B4B),
+    tertiary: const Color(0xFFB45309),
     surface: marketplaceCream,
     surfaceContainerLowest: Colors.white,
+    surfaceContainerLow: const Color(0xFFF6FBF8),
+    surfaceContainer: const Color(0xFFEAF3EF),
     onSurface: marketplaceInk,
-    outlineVariant: const Color(0xFFCDE2D9),
-    error: marketplaceCrimson,
+    onSurfaceVariant: const Color(0xFF1E3A32),
+    outline: const Color(0xFF47695E),
+    outlineVariant: const Color(0xFFB5D2C6),
+    error: const Color(0xFFBE123C),
   );
   final base = ThemeData(
     useMaterial3: true,
@@ -81,23 +86,78 @@ ThemeData marketplaceTheme() {
     ),
     chipTheme: base.chipTheme.copyWith(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      side: BorderSide(color: colors.outlineVariant),
+      side: BorderSide(color: colors.outline, width: 1.1),
+      backgroundColor: Colors.white,
       selectedColor: colors.primaryContainer,
-      labelStyle: const TextStyle(fontWeight: FontWeight.w600),
+      secondarySelectedColor: colors.primaryContainer,
+      checkmarkColor: colors.onPrimaryContainer,
+      labelStyle: const TextStyle(
+        color: marketplaceInk,
+        fontSize: 13.5,
+        fontWeight: FontWeight.w700,
+      ),
+      secondaryLabelStyle: TextStyle(
+        color: colors.onPrimaryContainer,
+        fontSize: 13.5,
+        fontWeight: FontWeight.w700,
+      ),
     ),
     textTheme: base.textTheme.copyWith(
       headlineMedium: base.textTheme.headlineMedium?.copyWith(
+        color: marketplaceInk,
         fontWeight: FontWeight.w800,
         letterSpacing: -0.5,
       ),
       headlineSmall: base.textTheme.headlineSmall?.copyWith(
+        color: marketplaceInk,
         fontWeight: FontWeight.w800,
         letterSpacing: -0.3,
       ),
       titleLarge: base.textTheme.titleLarge?.copyWith(
+        color: marketplaceInk,
         fontWeight: FontWeight.w800,
       ),
       titleMedium: base.textTheme.titleMedium?.copyWith(
+        color: marketplaceInk,
+        fontSize: 16.5,
+        fontWeight: FontWeight.w700,
+      ),
+      titleSmall: base.textTheme.titleSmall?.copyWith(
+        color: marketplaceInk,
+        fontSize: 14.5,
+        fontWeight: FontWeight.w700,
+      ),
+      bodyLarge: base.textTheme.bodyLarge?.copyWith(
+        color: marketplaceInk,
+        fontSize: 16,
+        height: 1.4,
+        fontWeight: FontWeight.w500,
+      ),
+      bodyMedium: base.textTheme.bodyMedium?.copyWith(
+        color: marketplaceInk,
+        fontSize: 14.5,
+        height: 1.4,
+        fontWeight: FontWeight.w500,
+      ),
+      bodySmall: base.textTheme.bodySmall?.copyWith(
+        color: const Color(0xFF1E3A32),
+        fontSize: 13,
+        height: 1.35,
+        fontWeight: FontWeight.w500,
+      ),
+      labelLarge: base.textTheme.labelLarge?.copyWith(
+        color: marketplaceInk,
+        fontSize: 14.5,
+        fontWeight: FontWeight.w700,
+      ),
+      labelMedium: base.textTheme.labelMedium?.copyWith(
+        color: const Color(0xFF17332B),
+        fontSize: 12.5,
+        fontWeight: FontWeight.w700,
+      ),
+      labelSmall: base.textTheme.labelSmall?.copyWith(
+        color: const Color(0xFF17332B),
+        fontSize: 12,
         fontWeight: FontWeight.w700,
       ),
     ),
@@ -105,29 +165,57 @@ ThemeData marketplaceTheme() {
       filled: true,
       fillColor: Colors.white,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      labelStyle: const TextStyle(
+        color: Color(0xFF1E3A32),
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+      ),
+      floatingLabelStyle: TextStyle(
+        color: colors.primary,
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+      ),
+      hintStyle: const TextStyle(
+        color: Color(0xFF36554B),
+        fontSize: 14.5,
+        fontWeight: FontWeight.w500,
+      ),
+      helperStyle: const TextStyle(
+        color: Color(0xFF1E3A32),
+        fontSize: 12.5,
+        fontWeight: FontWeight.w500,
+      ),
+      errorStyle: TextStyle(
+        color: colors.error,
+        fontSize: 12.5,
+        fontWeight: FontWeight.w600,
+      ),
+      prefixIconColor: const Color(0xFF1E3A32),
+      suffixIconColor: const Color(0xFF1E3A32),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: colors.outlineVariant),
+        borderSide: BorderSide(color: colors.outline, width: 1.2),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: marketplaceTeal, width: 2),
+        borderSide: BorderSide(color: colors.primary, width: 2),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size(0, 48),
         shape: corners,
-        textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(0, 48),
+        foregroundColor: marketplaceEvergreen,
         shape: corners,
-        side: BorderSide(color: colors.outlineVariant),
-        textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        side: BorderSide(color: colors.outline, width: 1.25),
+        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
       ),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(

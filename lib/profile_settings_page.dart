@@ -283,27 +283,31 @@ class _ProfileSettingsPageState extends State<ProfileSettingsPage> {
                               Text(
                                 widget.email,
                                 style: const TextStyle(
-                                  color: Color(0xFFD1FAE5),
+                                  color: Colors.white,
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 5),
                             Wrap(
-                              spacing: 10,
+                              spacing: 12,
                               runSpacing: 4,
                               children: [
                                 if (phone.isNotEmpty)
                                   Text(
                                     'Celular: $phone',
                                     style: const TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 12,
+                                      color: Colors.white,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                 Text(
                                   'Depto.: $_department',
                                   style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 12,
+                                    color: Colors.white,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ],

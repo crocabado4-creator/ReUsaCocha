@@ -383,8 +383,10 @@ class _SignInPageState extends State<SignInPage> {
                           ? 'Completa tus datos personales y acepta los términos. Al crear tu cuenta irás directo al Inicio con productos de tu departamento.'
                           : 'Compra, publica equipos verificados, chatea con vendedores y explora el mapa de cercanía.',
                       style: const TextStyle(
-                        color: Color(0xFFD1FAE5),
-                        fontSize: 15,
+                        color: Colors.white,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600,
+                        height: 1.35,
                       ),
                     ),
                   ],
@@ -402,24 +404,24 @@ class _SignInPageState extends State<SignInPage> {
                   ])
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
+                        horizontal: 11,
+                        vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: .14),
+                        color: Colors.black.withValues(alpha: .26),
                         borderRadius: BorderRadius.circular(18),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(item.$1, color: Colors.white, size: 14),
-                          const SizedBox(width: 5),
+                          Icon(item.$1, color: Colors.white, size: 15),
+                          const SizedBox(width: 6),
                           Text(
                             item.$2,
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ],

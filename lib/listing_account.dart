@@ -1030,7 +1030,8 @@ class _AccountHero extends StatelessWidget {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: theme.bodyMedium?.copyWith(
-                                color: const Color(0xFFD1FAE5),
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                         ],

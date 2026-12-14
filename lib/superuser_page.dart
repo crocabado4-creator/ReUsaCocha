@@ -1618,8 +1618,15 @@ class _SuperuserPageState extends State<SuperuserPage>
                                     child: TabBar(
                                       controller: _tabs,
                                       labelColor: scheme.onPrimaryContainer,
-                                      unselectedLabelColor:
-                                          scheme.onSurfaceVariant,
+                                      unselectedLabelColor: marketplaceInk,
+                                      labelStyle: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                      unselectedLabelStyle: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                       isScrollable: true,
                                       labelPadding: const EdgeInsets.symmetric(
                                         horizontal: 12,
@@ -1837,7 +1844,11 @@ class _AdminHeader extends StatelessWidget {
                               if (!compact)
                                 const Text(
                                   'Toca cualquier indicador para ir directo a su sección.',
-                                  style: TextStyle(color: Color(0xFFD1FAE5)),
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                             ],
                           ),
@@ -1929,23 +1940,23 @@ class _KpiPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: Colors.white.withValues(alpha: .16),
+    color: Colors.black.withValues(alpha: .30),
     borderRadius: BorderRadius.circular(20),
     clipBehavior: Clip.antiAlias,
     child: InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 15, color: color),
+            Icon(icon, size: 16, color: color),
             const SizedBox(width: 6),
             Text(
               label,
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 12,
+                fontSize: 13,
                 fontWeight: FontWeight.w700,
               ),
             ),
